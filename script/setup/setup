@@ -21,6 +21,10 @@ source "$SCRIPT_DIR/../.lib/output.sh"
 
 "$SCRIPT_DIR/bootstrap"
 
+log_header "Copying Ecole Directe test fixtures"
+mkdir -p config/custom_components/ecole_directe/test
+cp -a tests/jsonfiles/. config/custom_components/ecole_directe/test/
+
 if [[ -z ${VIRTUAL_ENV:-} ]]; then
     log_header "Activating virtual environment"
     # shellcheck source=/dev/null

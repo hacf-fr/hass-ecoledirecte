@@ -3,13 +3,30 @@
 
 #!/usr/bin/env python3
 """
-Génère un fichier de planning au format get_lessons, pour la semaine en cours et les 2 semaines suivantes, à partir d'un fichier source.
+Génère un fichier de planning au format get_lessons, pour la semaine en cours
+et les 2 semaines suivantes, à partir d'un fichier source.
+
+Utilité : produire des données de test réalistes mais anonymisées pour le
+développement de l'intégration (en particulier pour le calendrier / les événements),
+sans exposer de vrais noms de professeurs ni les dates réelles de l'élève.
+
+Comportement :
 
 - Les dates sont recalées sur la semaine de référence (aujourd'hui par défaut).
 - Les semaines de la source servent de modèle, cycliquement (semaine 1 -> S+0,
   semaine 2 -> S+1, semaine 3 -> S+2), en conservant jour et horaires.
 - Les noms des professeurs sont remplacés par "Professeur 01", "Professeur 02"...
   (le même professeur garde le même pseudonyme dans tout le fichier).
+
+Entrée attendue : le JSON de la réponse API `get_lessons`, avec une clé `data`
+contenant la liste des cours (chaque cours a au minimum `start_date`, `end_date`
+et `prof`). L'enveloppe `{"stdout": "<json get_lessons>"}` (sortie de capture de
+l'API) est aussi acceptée.
+
+Sortie : JSON valide au format de la réponse API (`code`, `token`, `host`,
+`data`), écrit par défaut à côté du fichier source sous le nom
+`<source>_anonymise_<lundi>.json`. Les identifiants de cours sont recréés
+séquentiellement (1, 2, 3...) et les cours sont triés par date de début.
 
 Usage :
     python generer_planning.py 2232_get_lessons.json
@@ -23,11 +40,20 @@ import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-DATE_FMT = "%Y-%m-%d %H:%M"
+DATE_FMT = "%Y-%m-%d %H:%M"  # Format des champs start_date / end_date dans l'API
 NB_SEMAINES = 3  # semaine en cours + 2 semaines suivantes
 
 
 def charger_source(chemin):
+    """Charge et normalise le fichier source.
+
+    Accepte soit le JSON brut de la réponse `get_lessons` (clé `data`), soit une
+    enveloppe `{"stdout": "<json>"}` (sortie capturée de l'API).
+
+    :param chemin: chemin du fichier JSON source.
+    :return: l'objet source complet, avec sa clé `data`.
+    :raises ValueError: si aucune clé `data` ne peut être obtenue.
+    """
     with Path.open(chemin, encoding="utf-8") as f:
         obj = json.load(f)
     # Accepte aussi l'enveloppe {"stdout": "<json>", ...} si elle est présente
@@ -39,10 +65,12 @@ def charger_source(chemin):
 
 
 def lundi_de(d: date) -> date:
+    """Renvoie le lundi de la semaine contenant la date donnée."""
     return d - timedelta(days=d.weekday())
 
 
 def parse_dt(s: str) -> datetime:
+    """Convertit une date API (`AAAA-MM-JJ HH:MM`) en datetime."""
     return datetime.strptime(s, DATE_FMT)
 
 
@@ -52,12 +80,37 @@ def semaines_source(cours):
 
 
 def pseudonymes(cours):
-    """Associe chaque professeur réel à un pseudonyme stable."""
+    """Associe chaque professeur réel à un pseudonyme stable.
+
+    Les professeurs sont triés alphabétiquement puis numérotés à partir de 1
+    ("Professeur 01", "Professeur 02", ...), ce qui garantit qu'un même nom
+    reçoit toujours le même pseudonyme, indépendamment de l'ordre des cours.
+
+    :param cours: liste des cours (chaque cours a un champ `prof`).
+    :return: dict {nom réel -> pseudonyme}.
+    """
     noms = sorted({c["prof"].strip() for c in cours if c["prof"].strip()})
     return {nom: f"Professeur {i:02d}" for i, nom in enumerate(noms, start=1)}
 
 
 def generer(source, date_ref: date, sans_conges=False):
+    """Construit le planning anonymisé sur `NB_SEMAINES` semaines.
+
+    Pour chaque semaine cible (S+0 à S+NB_SEMAINES-1), la semaine modèle est
+    choisie cycliquement parmi celles présentes dans la source. Les cours de
+    la semaine modèle sont copiés avec leurs dates décalées d'autant de jours
+    que sépare le lundi modèle du lundi cible : jour de la semaine et horaires
+    sont donc conservés.
+
+    :param source: objet source tel que renvoyé par :func:`charger_source`.
+    :param date_ref: date de référence ; sa semaine fournit le lundi de S+0.
+    :param sans_conges: si vrai, exclut les lignes de type `CONGE` (fériés,
+        vacances) du planning généré.
+    :return: dict au format de la réponse API (`code`, `token`, `host`,
+        `data`), avec les cours triés par date de début et des identifiants
+        recréés séquentiellement.
+    :raises ValueError: si la source ne contient aucun cours.
+    """
     cours = source["data"]
     if sans_conges:
         cours = [c for c in cours if c.get("typeCours") != "CONGE"]
@@ -100,6 +153,16 @@ def generer(source, date_ref: date, sans_conges=False):
 
 
 def main() -> None:
+    """Point d'entrée CLI : analyse les arguments, génère le planning et
+    écrit le fichier de sortie.
+
+    Options :
+        source          fichier JSON source (format get_lessons).
+        -o, --sortie    fichier de sortie
+                        (défaut : <source>_anonymise_<lundi>.json).
+        --date          date de référence AAAA-MM-JJ (défaut : aujourd'hui).
+        --sans-conges   exclut les lignes CONGE du planning généré.
+    """
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

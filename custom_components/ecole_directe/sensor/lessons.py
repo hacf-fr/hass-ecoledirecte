@@ -85,10 +85,17 @@ class EDLessonsSensor(EDGenericSensor):
         single_day = self._suffix in ["_today", "_tomorrow", "_next_day"]
         if self._key in self.coordinator.data:
             lessons = self.coordinator.data[self._key]
-            lunch_break_time = datetime.strptime(
+            break_time = self.coordinator.config_entry.options.get(
+                "lunch_break_time",
                 DEFAULT_LUNCH_BREAK_TIME,
-                "%H:%M",
-            ).time()
+            )
+            try:
+                lunch_break_time = datetime.strptime(break_time, "%H:%M").time()
+            except TypeError, ValueError:
+                lunch_break_time = datetime.strptime(
+                    DEFAULT_LUNCH_BREAK_TIME,
+                    "%H:%M",
+                ).time()
 
             if lessons is not None:
                 self._start_at = None

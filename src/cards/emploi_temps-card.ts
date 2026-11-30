@@ -89,7 +89,7 @@ class EDTimetableCard extends BaseEDCard {
 
     let content = html`
       <tr
-        class="${lesson.is_annule ? "lesson-canceled" : lesson.is_modifie ? "lesson-modified" : ""} ${isDimEnded && endAt < currentDate
+        class="${lesson.is_modifie ? "lesson-modified" : lesson.is_annule ? "lesson-canceled" : ""} ${isDimEnded && endAt < currentDate
           ? "lesson-ended"
           : ""}"
       >

@@ -115,7 +115,6 @@ class EDLessonsSensor(EDGenericSensor):
                 for lesson in lessons:
                     if lesson["is_annule"]:
                         canceled_counter += 1
-                        continue
 
                     key = (
                         lesson["start_at"],

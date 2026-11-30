@@ -302,9 +302,11 @@ def transformer_par_date(
         a_faire = matiere.get("aFaire")
         if isinstance(a_faire, dict):
             a_faire = dict(a_faire)
-            nouveau_id = mapping.get(a_faire.get("idDevoir"))
-            if nouveau_id is not None:
-                a_faire["idDevoir"] = nouveau_id
+            id_devoir = a_faire.get("idDevoir")
+            if isinstance(id_devoir, int):
+                nouveau_id = mapping.get(id_devoir)
+                if nouveau_id is not None:
+                    a_faire["idDevoir"] = nouveau_id
             if a_faire.get("donneLe"):
                 a_faire["donneLe"] = (
                     parse_date(a_faire["donneLe"]) + decalage

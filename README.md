@@ -103,6 +103,8 @@ Cette intégration fournit plusieurs entités, toujours préfixées avec `ed_PRE
 Les entités sont mises à jour toutes les 30 minutes.
 Dans vos dashboards, vous pouvez utiliser les cartes incluses dans cette intégration [EcoleDirecteHACards](https://github.com/hacf-fr/hass-ecoledirecte/tree/main/src/cards). Consultez la [documentation des cartes Lovelace](docs/user/cartes.md) pour découvrir les options et fonctionnalités avancées (affichage multi-semaines, masquage des cours passés, etc.).
 
+L'intégration crée également des calendriers Home Assistant pour les devoirs et l'emploi du temps de chaque élève, lorsque les modules correspondants sont accessibles. Consultez la [documentation des calendriers](docs/user/calendriers.md) pour les détails et un exemple de configuration.
+
 Entité | Description
 ------ | -----------
 `sensor.ed_PRENOM_NOM` | informations basique de l'enfant

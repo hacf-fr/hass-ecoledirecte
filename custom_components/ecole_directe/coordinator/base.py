@@ -1048,6 +1048,9 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                                 current_week_plus_21.strftime("%Y-%m-%d"),
                                 lunch_break_time,
                             )
+                            self.data[f"{eleve.get_fullname_lower()}_timetable"] = (
+                                lessons
+                            )
                             self.data[
                                 f"{eleve.get_fullname_lower()}_timetable_today"
                             ] = list(

@@ -45,9 +45,11 @@ class EDEvaluationsCardEditor extends BaseEDCardEditor {
         this._config.display_comment
       )}
       ${this.buildNumberField(
-        "Max evaluations",
+        "Evaluations per page",
         "max_evaluations",
-        this._config.max_evaluations
+        this._config.max_evaluations,
+        5,
+        1
       )}
     `;
   }

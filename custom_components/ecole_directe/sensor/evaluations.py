@@ -11,7 +11,11 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
 )
 
-from custom_components.ecole_directe.sensor.generic import EDGenericSensor
+from custom_components.ecole_directe.const import LOGGER
+from custom_components.ecole_directe.sensor.generic import (
+    EDGenericSensor,
+    is_too_big,
+)
 
 from ..api.client import LEVEL_MAPPING
 
@@ -56,6 +60,13 @@ class EDEvaluationsSensor(EDGenericSensor):
             evaluations = self.coordinator.data[self._key] or []
             for evaluation in evaluations:
                 attributes.append(evaluation)
+        if is_too_big(attributes):
+            LOGGER.warning(
+                "[%s] Les attributs sont trop volumineux, sauvegarde dans le Store",
+                self._attr_name,
+            )
+            self.coordinator.async_save_attributes(self._key, attributes)
+            attributes = [{"stored_in_store": True, "store_key": self._key}]
 
         result = super().extra_state_attributes or {}
         result.update(

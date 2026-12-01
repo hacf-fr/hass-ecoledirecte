@@ -564,6 +564,7 @@ class EDApiClient:
                             ",", "."
                         ),
                         "dateCalcul": (ensemble.get("dateCalcul") or ""),
+                        "calculee": False,
                     }
                 break
 
@@ -893,6 +894,7 @@ def get_periodes_moyennes_from_data(data: dict) -> list[dict]:
                 "moyenneMin": (ensemble.get("moyenneMin") or "").replace(",", "."),
                 "moyenneMax": (ensemble.get("moyenneMax") or "").replace(",", "."),
                 "dateCalcul": ensemble.get("dateCalcul", ""),
+                "calculee": False,
             }
         periodes_result.append(periode_info)
     return periodes_result
@@ -1153,7 +1155,9 @@ def calculate_disciplines_averages(
 ) -> list[dict[str, Any]]:
     """Fill missing or empty discipline averages from active-period grades."""
     stats = _aggregate_notes_by_discipline(periode_json, notes, lsun, moyenne_sur)
-    result: list[dict[str, Any]] = [dict(d) for d in disciplines]
+    result: list[dict[str, Any]] = [
+        {**d, "calculee": d.get("calculee", False)} for d in disciplines
+    ]
     matched_keys: set[str] = set()
 
     for discipline in result:
@@ -1165,6 +1169,7 @@ def calculate_disciplines_averages(
             discipline["moyenne"] = _format_moyenne(
                 stat["student_sum"] / stat["student_coef"]
             )
+            discipline["calculee"] = True
         if (
             _parse_float(discipline.get("moyenneClasse")) is None
             and stat["class_coef"] > 0
@@ -1189,6 +1194,7 @@ def calculate_disciplines_averages(
                 "moyenneMin": "",
                 "moyenneMax": "",
                 "appreciations": "",
+                "calculee": True,
             }
         )
 
@@ -1275,7 +1281,9 @@ def calculate_moyenne_generale(
 ) -> dict[str, Any]:
     """Compute general average from disciplines when missing or empty from API."""
     if _parse_float(moyenne_generale.get("moyenneGenerale")) is not None:
-        return moyenne_generale
+        if "calculee" in moyenne_generale:
+            return moyenne_generale
+        return {**moyenne_generale, "calculee": False}
 
     coefs_by_code, coefs_by_nom = _get_discipline_coefs(periode_json)
     use_subject_coef = (
@@ -1300,6 +1308,7 @@ def calculate_moyenne_generale(
         "moyenneMin": moyenne_generale.get("moyenneMin", ""),
         "moyenneMax": moyenne_generale.get("moyenneMax", ""),
         "dateCalcul": moyenne_generale.get("dateCalcul", ""),
+        "calculee": True,
     }
     if _parse_float(result["moyenneClasse"]) is None:
         computed_classe = _weighted_discipline_average(
@@ -1380,6 +1389,7 @@ def get_disciplines_periode(data: Any) -> list:
                         ",", "."
                     ),
                     "appreciations": discipline_json.get("appreciations", ""),
+                    "calculee": False,
                 }
                 disciplines.append(discipline)
     except Exception:

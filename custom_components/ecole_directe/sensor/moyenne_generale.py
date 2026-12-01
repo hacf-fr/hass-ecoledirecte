@@ -76,6 +76,7 @@ class EDMoyenneGeneraleSensor(EDGenericSensor):
                 "Moyenne minimum": moyenne.get("moyenneMin", ""),
                 "Moyenne maximum": moyenne.get("moyenneMax", ""),
                 "Date de calcul": moyenne.get("dateCalcul", ""),
+                "Moyenne calculée": moyenne.get("calculee", False),
                 "Disciplines": disciplines,
             }
         )

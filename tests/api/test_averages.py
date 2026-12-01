@@ -134,8 +134,10 @@ def test_calculate_disciplines_preserves_existing_api_values() -> None:
 
     assert result[0]["moyenne"] == "14.5"
     assert result[0]["moyenneClasse"] == "12.0"
+    assert result[0]["calculee"] is False
     assert result[1]["moyenne"] == "0"
     assert result[1]["moyenneClasse"] == "11.50"
+    assert result[1]["calculee"] is False
 
 
 @pytest.mark.unit
@@ -187,12 +189,14 @@ def test_calculate_disciplines_normalizes_scales_and_weights() -> None:
     assert len(result) == 1
     assert result[0]["moyenne"] == "13.29"
     assert result[0]["moyenneClasse"] == "12.71"
+    assert result[0]["calculee"] is True
 
     # Custom scale (moyenneSur=10)
     result_10 = calculate_disciplines_averages(
         api_disciplines, periode, notes, moyenne_sur=10.0
     )
     assert result_10[0]["moyenne"] == "6.64"
+    assert result_10[0]["calculee"] is True
 
 
 @pytest.mark.unit
@@ -324,6 +328,7 @@ def test_calculate_disciplines_from_real_fixture() -> None:
     by_code = {d["code"]: d for d in computed_disciplines}
 
     assert by_code["franc"]["moyenne"] == "11.50"
+    assert by_code["franc"]["calculee"] is True
     assert by_code["hi-ge"]["moyenne"] == "17.00"
     assert by_code["maths"]["moyenne"] == "9.76"
     assert by_code["techn"]["moyenne"] == "18.00"
@@ -331,8 +336,11 @@ def test_calculate_disciplines_from_real_fixture() -> None:
     assert by_code["agl1"]["moyenne"] == "14.00"
     assert by_code["ph-ch"]["moyenne"] == "15.00"
     assert by_code["svt"]["moyenne"] == ""
+    assert by_code["svt"]["calculee"] is False
     assert by_code["a-pla"]["moyenne"] == ""
+    assert by_code["a-pla"]["calculee"] is False
     assert by_code["edmus"]["moyenne"] == ""
+    assert by_code["edmus"]["calculee"] is False
 
     computed_mg = calculate_moyenne_generale(
         {},
@@ -342,6 +350,7 @@ def test_calculate_disciplines_from_real_fixture() -> None:
     )
     assert computed_mg["moyenneGenerale"] == "14.21"
     assert computed_mg["dateCalcul"] != ""
+    assert computed_mg["calculee"] is True
 
 
 @pytest.mark.unit
@@ -355,11 +364,13 @@ def test_calculate_moyenne_generale_preserves_api_value() -> None:
         "moyenneMin": "4",
         "moyenneMax": "18",
         "dateCalcul": "2025-10-20 10:00",
+        "calculee": False,
     }
 
     result = calculate_moyenne_generale(api_mg, disciplines, periode)
 
     assert result == api_mg
+    assert result["calculee"] is False
 
 
 @pytest.mark.unit
@@ -628,15 +639,20 @@ async def test_get_grades_evaluations_calculates_missing_active_period_averages(
 
     by_code = {d["code"]: d for d in result["disciplines"]}
     assert by_code["maths"]["moyenne"] == "14.00"
+    assert by_code["maths"]["calculee"] is True
     assert by_code["franc"]["moyenne"] == "12.00"
+    assert by_code["franc"]["calculee"] is True
     assert result["moyenne_generale"]["moyenneGenerale"] == "13.00"
     assert result["moyenne_generale"]["moyenneClasse"] == "11.00"
     assert result["moyenne_generale"]["dateCalcul"] == "2025-10-20 14:30"
+    assert result["moyenne_generale"]["calculee"] is True
 
     # Active period A001 synced in periodes, inactive A002 untouched
     periodes_by_code = {p["codePeriode"]: p for p in result["periodes"]}
     assert periodes_by_code["A001"]["moyenne_generale"]["moyenneGenerale"] == "13.00"
+    assert periodes_by_code["A001"]["moyenne_generale"]["calculee"] is True
     assert periodes_by_code["A002"]["moyenne_generale"]["moyenneGenerale"] == ""
+    assert periodes_by_code["A002"]["moyenne_generale"]["calculee"] is False
 
 
 @pytest.mark.unit
@@ -704,6 +720,7 @@ def test_moyenne_generale_and_discipline_sensors_update_dynamically(
             "moyenneMin": "",
             "moyenneMax": "",
             "appreciations": "",
+            "calculee": False,
         },
     }
 
@@ -722,6 +739,7 @@ def test_moyenne_generale_and_discipline_sensors_update_dynamically(
 
     assert mg_sensor.native_value == "unavailable"
     assert disc_sensor.native_value == ""
+    assert disc_sensor.extra_state_attributes["Moyenne calculée"] is False
 
     # Simulate a coordinator refresh with newly calculated averages
     updated_discipline = {
@@ -732,6 +750,7 @@ def test_moyenne_generale_and_discipline_sensors_update_dynamically(
         "moyenneMin": "",
         "moyenneMax": "",
         "appreciations": "",
+        "calculee": True,
     }
     mock_coordinator.data[disc_key] = updated_discipline
     mock_coordinator.data[discs_key] = [updated_discipline]
@@ -741,10 +760,13 @@ def test_moyenne_generale_and_discipline_sensors_update_dynamically(
         "moyenneMin": "",
         "moyenneMax": "",
         "dateCalcul": "2025-10-20 14:30",
+        "calculee": True,
     }
 
     assert mg_sensor.native_value == "15.50"
     assert mg_sensor.extra_state_attributes["Moyenne classe"] == "12.25"
+    assert mg_sensor.extra_state_attributes["Moyenne calculée"] is True
     assert mg_sensor.extra_state_attributes["Disciplines"] == [updated_discipline]
     assert disc_sensor.native_value == "15.50"
     assert disc_sensor.extra_state_attributes["Moyenne classe"] == "12.25"
+    assert disc_sensor.extra_state_attributes["Moyenne calculée"] is True

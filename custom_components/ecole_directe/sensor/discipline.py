@@ -74,6 +74,7 @@ class EDDisciplineSensor(EDGenericSensor):
                 "Moyenne minimum": discipline.get("moyenneMin", ""),
                 "Moyenne maximum": discipline.get("moyenneMax", ""),
                 "Appréciations": discipline.get("appreciations", ""),
+                "Moyenne calculée": discipline.get("calculee", False),
             }
         )
         return result

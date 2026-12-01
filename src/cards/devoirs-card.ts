@@ -309,9 +309,15 @@ class EDDevoirCard extends BaseEDCard {
       return html``;
     }
     const rawDesc = devoir.description || devoir.short_description || "";
-    const description = (typeof rawDesc === "string" ? rawDesc : String(rawDesc))
-      .trim()
-      .replace(/\n/g, "<br />");
+    const htmlMode = this.getHtmlMode();
+    const rawDescription = (
+      typeof rawDesc === "string" ? rawDesc : String(rawDesc)
+    ).trim();
+    const formattedDescription = this.formatContent(rawDescription, htmlMode);
+    const description =
+      htmlMode === "text"
+        ? formattedDescription
+        : formattedDescription.replace(/\n/g, "<br />");
     const effectue = devoir.effectue;
     const pending = this.isEffectuePending(devoir);
 
@@ -325,7 +331,9 @@ class EDDevoirCard extends BaseEDCard {
               : html``}
           </label>
           <input type="checkbox" id="devoir-${index}" />
-          <span class="devoir-description">${unsafeHTML(description)}</span>
+          <span class="devoir-description ${htmlMode === "text" ? "text-only" : ""}">${htmlMode === "text"
+            ? description
+            : unsafeHTML(description)}</span>
           ${Array.isArray(devoir.documents) && devoir.documents.length > 0
             ? html`
                 <div class="devoir-documents">
@@ -490,6 +498,7 @@ class EDDevoirCard extends BaseEDCard {
       reduce_done_devoir: true,
       display_done_devoir: true,
       enable_slider: false,
+      allow_html: "text",
     };
 
     this.config = {
@@ -560,6 +569,9 @@ class EDDevoirCard extends BaseEDCard {
       }
       span.devoir-description {
         font-size: 0.9em;
+      }
+      span.devoir-description.text-only {
+        white-space: pre-wrap;
       }
       td.devoir-status {
         width: 5%;
@@ -678,6 +690,7 @@ class EDDevoirCard extends BaseEDCard {
       reduce_done_devoir: true,
       display_done_devoir: true,
       enable_slider: false,
+      allow_html: "text",
     };
   }
 

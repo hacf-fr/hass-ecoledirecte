@@ -863,10 +863,7 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
                     if FAKE_ON or "CAHIER_DE_TEXTES" in eleve.modules:
                         try:
-                            homeworks = await client.get_homeworks(
-                                eleve,
-                                self.config_entry.options.get("decode_html", False),
-                            )
+                            homeworks = await client.get_homeworks(eleve)
 
                             self.data[f"{eleve.get_fullname_lower()}_homeworks"] = (
                                 homeworks

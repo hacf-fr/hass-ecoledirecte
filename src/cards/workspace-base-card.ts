@@ -53,16 +53,6 @@ class EDWorkspaceCard extends BaseEDCard {
     return "";
   }
 
-  getHtmlMode() {
-    if (
-      this.config.allow_html === "full_html" ||
-      this.config.allow_html === "sanitize"
-    ) {
-      return this.config.allow_html;
-    }
-    return "text";
-  }
-
   decodeContent(content, htmlMode = "text") {
     const normalized = content
       .replace(/\s+/g, "")
@@ -92,96 +82,7 @@ class EDWorkspaceCard extends BaseEDCard {
       }
     }
 
-    if (htmlMode === "full_html") {
-      return decoded;
-    }
-    if (htmlMode === "sanitize") {
-      return this.sanitizeHtml(decoded);
-    }
-    return this.htmlToText(decoded);
-  }
-
-  htmlToText(content) {
-    const normalized = content
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, "\n");
-    const parsed = new DOMParser().parseFromString(normalized, "text/html");
-    parsed
-      .querySelectorAll("script, style, iframe, object, embed")
-      .forEach((element) => element.remove());
-    return (parsed.body.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
-  }
-
-  sanitizeHtml(content) {
-    const allowedTags = new Set([
-      "A",
-      "B",
-      "BLOCKQUOTE",
-      "BR",
-      "DIV",
-      "EM",
-      "H1",
-      "H2",
-      "H3",
-      "H4",
-      "H5",
-      "H6",
-      "I",
-      "LI",
-      "OL",
-      "P",
-      "SPAN",
-      "STRONG",
-      "U",
-      "UL",
-    ]);
-    const parsed = new DOMParser().parseFromString(content, "text/html");
-
-    const sanitizeNode = (node: Node): void => {
-      for (const child of Array.from(node.childNodes)) {
-        if (!(child instanceof Element)) {
-          continue;
-        }
-
-        const element: Element = child;
-        if (
-          ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG", "MATH"].includes(
-            element.tagName
-          )
-        ) {
-          element.remove();
-          continue;
-        }
-
-        sanitizeNode(element);
-        if (!allowedTags.has(element.tagName)) {
-          element.replaceWith(...Array.from(element.childNodes));
-          continue;
-        }
-
-        const href =
-          element.tagName === "A" ? element.getAttribute("href") : null;
-        for (const attribute of Array.from(element.attributes)) {
-          element.removeAttribute(attribute.name);
-        }
-
-        if (href && element.tagName === "A") {
-          try {
-            const url = new URL(href, document.baseURI);
-            if (["http:", "https:", "mailto:"].includes(url.protocol)) {
-              element.setAttribute("href", url.href);
-              element.setAttribute("rel", "noopener noreferrer");
-              element.setAttribute("target", "_blank");
-            }
-          } catch {
-            // Invalid URLs are left as non-clickable link text.
-          }
-        }
-      }
-    };
-
-    sanitizeNode(parsed.body);
-    return parsed.body.innerHTML;
+    return this.formatContent(decoded, htmlMode);
   }
 
   getWorkspaceAttributes() {

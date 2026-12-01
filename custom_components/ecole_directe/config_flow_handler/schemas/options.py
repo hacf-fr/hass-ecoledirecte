@@ -63,10 +63,6 @@ def get_options_schema(defaults: Mapping[str, Any] | None = None) -> vol.Schema:
                 default=defaults.get("lunch_break_time", DEFAULT_LUNCH_BREAK_TIME),
             ): str,
             vol.Optional(
-                "decode_html",
-                default=defaults.get("decode_html", False),
-            ): bool,
-            vol.Optional(
                 "notes_affichees",
                 default=defaults.get("notes_affichees", GRADES_TO_DISPLAY),
             ): int,

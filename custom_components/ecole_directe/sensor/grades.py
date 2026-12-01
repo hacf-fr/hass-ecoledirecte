@@ -11,7 +11,11 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
 )
 
-from custom_components.ecole_directe.sensor.generic import EDGenericSensor
+from custom_components.ecole_directe.const import LOGGER
+from custom_components.ecole_directe.sensor.generic import (
+    EDGenericSensor,
+    is_too_big,
+)
 
 if TYPE_CHECKING:
     from custom_components.ecole_directe.api.client import EDEleve
@@ -56,6 +60,13 @@ class EDGradesSensor(EDGenericSensor):
             grades = self.coordinator.data[self._key]
             for grade in grades:
                 attributes.append(grade)
+        if is_too_big(attributes):
+            LOGGER.warning(
+                "[%s] Les attributs sont trop volumineux, sauvegarde dans le Store",
+                self._attr_name,
+            )
+            self.coordinator.async_save_attributes(self._key, attributes)
+            attributes = [{"stored_in_store": True, "store_key": self._key}]
         result = super().extra_state_attributes
         result.update({"notes": attributes})
         return result

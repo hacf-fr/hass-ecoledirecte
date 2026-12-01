@@ -24,7 +24,6 @@ from custom_components.ecole_directe.const import (
     DEFAULT_ENABLE_DEBUGGING,
     DEFAULT_LUNCH_BREAK_TIME,
     DEFAULT_REFRESH_INTERVAL,
-    GRADES_TO_DISPLAY,
 )
 
 if TYPE_CHECKING:
@@ -62,10 +61,6 @@ def get_options_schema(defaults: Mapping[str, Any] | None = None) -> vol.Schema:
                 "lunch_break_time",
                 default=defaults.get("lunch_break_time", DEFAULT_LUNCH_BREAK_TIME),
             ): str,
-            vol.Optional(
-                "notes_affichees",
-                default=defaults.get("notes_affichees", GRADES_TO_DISPLAY),
-            ): int,
             vol.Optional(
                 "forcer_modules",
                 default=defaults.get("forcer_modules", False),

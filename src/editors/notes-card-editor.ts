@@ -73,6 +73,13 @@ class EDNotesCardEditor extends BaseEDCardEditor {
         "display_new_grade_notice",
         this._config.display_new_grade_notice
       )}
+      ${this.buildNumberField(
+        "Grades per page",
+        "max_grades",
+        this._config.max_grades,
+        5,
+        1
+      )}
     `;
   }
 }

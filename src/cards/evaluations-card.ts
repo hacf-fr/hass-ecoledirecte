@@ -7,6 +7,11 @@ const html = LitElement.prototype.html;
 const css = LitElement.prototype.css;
 
 class EDEvaluationsCard extends BaseEDCard {
+  currentPage = 0;
+  _storedData = {};
+  _fetchingKeys = {};
+  _storeErrors = {};
+
   initCard() {
     this.items_attribute_key = "Evaluations";
     this.header_title = "Evaluations de ";
@@ -139,22 +144,71 @@ class EDEvaluationsCard extends BaseEDCard {
     const stateObj = this.hass.states[this.config.entity];
 
     if (stateObj) {
-      const evaluations = this.getItems();
-      const max_evaluations = this.config.max_evaluations ?? evaluations.length;
+      let evaluations = this.getItems();
+      if (evaluations[0]?.stored_in_store) {
+        const storeKey = evaluations[0].store_key;
+        if (this._storedData[storeKey]) {
+          evaluations = this._storedData[storeKey];
+        } else {
+          if (!this._fetchingKeys[storeKey] && !this._storeErrors[storeKey]) {
+            this._fetchingKeys[storeKey] = true;
+            this.hass
+              .callWS({
+                type: "ecole_directe/get_stored_data",
+                key: storeKey,
+              })
+              .then((response) => {
+                if (!Array.isArray(response.data)) {
+                  throw new Error(
+                    `No stored evaluations found for ${storeKey}`
+                  );
+                }
+                this._storedData[storeKey] = response.data;
+                this.requestUpdate();
+              })
+              .catch((error) => {
+                console.error(
+                  "Error fetching stored evaluations",
+                  storeKey,
+                  error
+                );
+                this._storeErrors[storeKey] = true;
+                this.requestUpdate();
+              })
+              .finally(() => {
+                delete this._fetchingKeys[storeKey];
+              });
+          }
+          return html`<div class="ed-card-no-data">
+            ${this._storeErrors[storeKey]
+              ? "Impossible de charger les évaluations"
+              : "Chargement des évaluations..."}
+          </div>`;
+        }
+      }
 
+      const configuredPageSize = Number(this.config.max_evaluations);
+      const pageSize =
+        this.config.max_evaluations == null ||
+        !Number.isFinite(configuredPageSize)
+          ? 5
+          : Math.max(1, Math.floor(configuredPageSize));
+      const totalPages = Math.ceil(evaluations.length / pageSize);
+      this.currentPage = Math.min(this.currentPage, Math.max(totalPages - 1, 0));
+      const pageStart = this.currentPage * pageSize;
+      const pageEvaluations = evaluations.slice(
+        pageStart,
+        pageStart + pageSize
+      );
       const evaluationsRows = [];
       const itemTemplates = [];
 
       itemTemplates.push(this.getLegendHeader());
 
-      for (let index = 0; index < max_evaluations; index++) {
-        if (index >= evaluations.length) {
-          break;
-        }
-        let evaluation = evaluations[index];
+      for (let index = 0; index < pageEvaluations.length; index++) {
+        const evaluation = pageEvaluations[index];
         evaluationsRows.push(
-          // this.getEvaluationRow(evaluation, index, lessons_colors)
-          this.getEvaluationRow(evaluation, index)
+          this.getEvaluationRow(evaluation, pageStart + index)
         );
       }
 
@@ -168,10 +222,39 @@ class EDEvaluationsCard extends BaseEDCard {
         itemTemplates.push(this.noDataMessage());
       }
 
+      if (totalPages > 1) {
+        itemTemplates.push(html`
+          <div class="pagination">
+            <button
+              type="button"
+              aria-label="Previous page"
+              ?disabled=${this.currentPage === 0}
+              @click=${() => this.changePage(-1)}
+            >
+              ←
+            </button>
+            <span>${this.currentPage + 1} / ${totalPages}</span>
+            <button
+              type="button"
+              aria-label="Next page"
+              ?disabled=${this.currentPage === totalPages - 1}
+              @click=${() => this.changePage(1)}
+            >
+              →
+            </button>
+          </div>
+        `);
+      }
+
       return itemTemplates;
     }
 
     return [];
+  }
+
+  changePage(direction) {
+    this.currentPage += direction;
+    this.requestUpdate();
   }
 
   getDefaultConfig() {
@@ -181,7 +264,7 @@ class EDEvaluationsCard extends BaseEDCard {
       display_teacher: true,
       display_date: true,
       display_comment: true,
-      max_evaluations: null,
+      max_evaluations: 5,
       mapping_evaluations: {},
     };
   }
@@ -359,6 +442,24 @@ class EDEvaluationsCard extends BaseEDCard {
       .acquisition-row td:nth-child(2) {
         text-align: left;
       }
+      .pagination {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 8px;
+      }
+      .pagination button {
+        border: 0;
+        background: none;
+        color: var(--primary-text-color);
+        cursor: pointer;
+        font-size: 1.2em;
+      }
+      .pagination button:disabled {
+        cursor: default;
+        opacity: 0.4;
+      }
     `;
   }
 
@@ -369,7 +470,7 @@ class EDEvaluationsCard extends BaseEDCard {
       display_teacher: true,
       display_date: true,
       display_comment: true,
-      max_evaluations: null,
+      max_evaluations: 5,
       mapping_evaluations: {},
     };
   }

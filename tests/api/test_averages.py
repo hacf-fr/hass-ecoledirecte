@@ -350,6 +350,7 @@ def test_calculate_disciplines_from_real_fixture() -> None:
     )
     assert computed_mg["moyenneGenerale"] == "14.21"
     assert computed_mg["dateCalcul"] != ""
+    assert computed_mg["periode"] == "Période 1"
     assert computed_mg["calculee"] is True
 
 
@@ -364,6 +365,7 @@ def test_calculate_moyenne_generale_preserves_api_value() -> None:
         "moyenneMin": "4",
         "moyenneMax": "18",
         "dateCalcul": "2025-10-20 10:00",
+        "periode": "Période A001",
         "calculee": False,
     }
 
@@ -371,6 +373,7 @@ def test_calculate_moyenne_generale_preserves_api_value() -> None:
 
     assert result == api_mg
     assert result["calculee"] is False
+    assert result["periode"] == "Période A001"
 
 
 @pytest.mark.unit
@@ -645,6 +648,7 @@ async def test_get_grades_evaluations_calculates_missing_active_period_averages(
     assert result["moyenne_generale"]["moyenneGenerale"] == "13.00"
     assert result["moyenne_generale"]["moyenneClasse"] == "11.00"
     assert result["moyenne_generale"]["dateCalcul"] == "2025-10-20 14:30"
+    assert result["moyenne_generale"]["periode"] == "Période A001"
     assert result["moyenne_generale"]["calculee"] is True
 
     # Active period A001 synced in periodes, inactive A002 untouched
@@ -760,10 +764,12 @@ def test_moyenne_generale_and_discipline_sensors_update_dynamically(
         "moyenneMin": "",
         "moyenneMax": "",
         "dateCalcul": "2025-10-20 14:30",
+        "periode": "Période 1",
         "calculee": True,
     }
 
     assert mg_sensor.native_value == "15.50"
+    assert mg_sensor.extra_state_attributes["Période"] == "Période 1"
     assert mg_sensor.extra_state_attributes["Moyenne classe"] == "12.25"
     assert mg_sensor.extra_state_attributes["Moyenne calculée"] is True
     assert mg_sensor.extra_state_attributes["Disciplines"] == [updated_discipline]

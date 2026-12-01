@@ -115,6 +115,10 @@ class EDMoyennesCard extends BaseEDCard {
       const moyennes = this.getItems();
       const itemTemplates = [];
       const moyennesRows = [];
+      const periode =
+        typeof stateObj.attributes?.["Période"] === "string"
+          ? stateObj.attributes["Période"].trim()
+          : "";
       const hasCalculatedOverall = Boolean(
         this.config.display_overall_average &&
           stateObj.state &&
@@ -124,6 +128,12 @@ class EDMoyennesCard extends BaseEDCard {
       const hasCalculatedDiscipline = moyennes.some((average) =>
         Boolean(average?.calculee)
       );
+
+      if (periode) {
+        itemTemplates.push(
+          html`<div class="averages-period">${periode}</div>`
+        );
+      }
 
       if (this.config.display_overall_average) {
         moyennesRows.push(this.getOverallAverageRow());
@@ -278,8 +288,19 @@ class EDMoyennesCard extends BaseEDCard {
       .calculated-average {
         font-style: italic;
       }
+      .averages-period {
+        text-align: center;
+        font-size: 0.85em;
+        font-weight: normal;
+        color: var(--secondary-text-color, gray);
+        padding: 0 10px 8px 10px;
+      }
+      .averages-period:first-child {
+        padding-top: 8px;
+      }
       .averages-legend {
         font-size: 0.8em;
+        font-weight: normal;
         color: var(--secondary-text-color, gray);
         padding: 6px 10px 10px 10px;
         text-align: right;

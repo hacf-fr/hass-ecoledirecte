@@ -564,6 +564,7 @@ class EDApiClient:
                             ",", "."
                         ),
                         "dateCalcul": (ensemble.get("dateCalcul") or ""),
+                        "periode": (periode_json.get("periode") or "").strip(),
                         "calculee": False,
                     }
                 break
@@ -1280,10 +1281,15 @@ def calculate_moyenne_generale(
     parametrage: Any | None = None,
 ) -> dict[str, Any]:
     """Compute general average from disciplines when missing or empty from API."""
+    periode_name = (periode_json.get("periode") or "").strip()
     if _parse_float(moyenne_generale.get("moyenneGenerale")) is not None:
-        if "calculee" in moyenne_generale:
+        if "calculee" in moyenne_generale and "periode" in moyenne_generale:
             return moyenne_generale
-        return {**moyenne_generale, "calculee": False}
+        return {
+            **moyenne_generale,
+            "periode": moyenne_generale.get("periode", periode_name),
+            "calculee": moyenne_generale.get("calculee", False),
+        }
 
     coefs_by_code, coefs_by_nom = _get_discipline_coefs(periode_json)
     use_subject_coef = (
@@ -1308,6 +1314,7 @@ def calculate_moyenne_generale(
         "moyenneMin": moyenne_generale.get("moyenneMin", ""),
         "moyenneMax": moyenne_generale.get("moyenneMax", ""),
         "dateCalcul": moyenne_generale.get("dateCalcul", ""),
+        "periode": moyenne_generale.get("periode") or periode_name,
         "calculee": True,
     }
     if _parse_float(result["moyenneClasse"]) is None:

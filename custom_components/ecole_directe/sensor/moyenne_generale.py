@@ -72,6 +72,7 @@ class EDMoyenneGeneraleSensor(EDGenericSensor):
 
         result.update(
             {
+                "Période": moyenne.get("periode", ""),
                 "Moyenne classe": moyenne.get("moyenneClasse", ""),
                 "Moyenne minimum": moyenne.get("moyenneMin", ""),
                 "Moyenne maximum": moyenne.get("moyenneMax", ""),

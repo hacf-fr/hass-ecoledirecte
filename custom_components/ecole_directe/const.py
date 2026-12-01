@@ -26,7 +26,6 @@ PLATFORMS: Final[list[Platform]] = [
 
 # default values for options
 DEFAULT_REFRESH_INTERVAL: Final[int] = 30
-GRADES_TO_DISPLAY: Final[int] = 15
 VIE_SCOLAIRE_TO_DISPLAY: Final[int] = 10
 HOMEWORK_DESC_MAX_LENGTH: Final[int] = 125
 DEFAULT_ALLOW_NOTIFICATION: Final[bool] = False

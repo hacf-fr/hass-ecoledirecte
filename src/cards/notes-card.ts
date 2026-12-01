@@ -8,6 +8,11 @@ const html = LitElement.prototype.html;
 const css = LitElement.prototype.css;
 
 class EDGradesCard extends BaseEDCard {
+  currentPage = 0;
+  _storedData = {};
+  _fetchingKeys = {};
+  _storeErrors = {};
+
   initCard() {
     this.items_attribute_key = "notes";
     this.header_title = "Notes de ";
@@ -106,18 +111,54 @@ class EDGradesCard extends BaseEDCard {
   getCardContent() {
     const stateObj = this.hass.states[this.config.entity];
     if (stateObj) {
-      const grades = this.getItems();
-      const max_grades = this.config.max_grades ?? grades.length;
-      const gradesRows = [];
-      const itemTemplates = [];
-
-      for (let index = 0; index < max_grades; index++) {
-        if (index >= grades.length) {
-          break;
+      let grades = this.getItems();
+      if (grades[0]?.stored_in_store) {
+        const storeKey = grades[0].store_key;
+        if (this._storedData[storeKey]) {
+          grades = this._storedData[storeKey];
+        } else {
+          if (!this._fetchingKeys[storeKey] && !this._storeErrors[storeKey]) {
+            this._fetchingKeys[storeKey] = true;
+            this.hass
+              .callWS({
+                type: "ecole_directe/get_stored_data",
+                key: storeKey,
+              })
+              .then((response) => {
+                if (!Array.isArray(response.data)) {
+                  throw new Error(`No stored grades found for ${storeKey}`);
+                }
+                this._storedData[storeKey] = response.data;
+                this.requestUpdate();
+              })
+              .catch((error) => {
+                console.error("Error fetching stored grades", storeKey, error);
+                this._storeErrors[storeKey] = true;
+                this.requestUpdate();
+              })
+              .finally(() => {
+                delete this._fetchingKeys[storeKey];
+              });
+          }
+          return html`<div class="ed-card-no-data">
+            ${this._storeErrors[storeKey]
+              ? "Impossible de charger les notes"
+              : "Chargement des notes..."}
+          </div>`;
         }
-        let grade = grades[index];
-        gradesRows.push(this.getGradeRow(grade));
       }
+      const configuredPageSize = Number(this.config.max_grades);
+      const pageSize =
+        this.config.max_grades == null || !Number.isFinite(configuredPageSize)
+          ? 5
+          : Math.max(1, Math.floor(configuredPageSize));
+      const totalPages = Math.ceil(grades.length / pageSize);
+      this.currentPage = Math.min(this.currentPage, Math.max(totalPages - 1, 0));
+      const pageStart = this.currentPage * pageSize;
+      const gradesRows = grades
+        .slice(pageStart, pageStart + pageSize)
+        .map((grade) => this.getGradeRow(grade));
+      const itemTemplates = [];
 
       if (gradesRows.length > 0) {
         itemTemplates.push(
@@ -129,8 +170,37 @@ class EDGradesCard extends BaseEDCard {
         itemTemplates.push(this.noDataMessage());
       }
 
+      if (totalPages > 1) {
+        itemTemplates.push(html`
+          <div class="pagination">
+            <button
+              type="button"
+              aria-label="Previous page"
+              ?disabled=${this.currentPage === 0}
+              @click=${() => this.changePage(-1)}
+            >
+              ←
+            </button>
+            <span>${this.currentPage + 1} / ${totalPages}</span>
+            <button
+              type="button"
+              aria-label="Next page"
+              ?disabled=${this.currentPage === totalPages - 1}
+              @click=${() => this.changePage(1)}
+            >
+              →
+            </button>
+          </div>
+        `);
+      }
+
       return itemTemplates;
     }
+  }
+
+  changePage(direction) {
+    this.currentPage += direction;
+    this.requestUpdate();
   }
 
   getDefaultConfig() {
@@ -146,7 +216,7 @@ class EDGradesCard extends BaseEDCard {
       display_class_min: true,
       display_class_max: true,
       display_new_grade_notice: true,
-      max_grades: null,
+      max_grades: 5,
     };
   }
 
@@ -238,6 +308,24 @@ class EDGradesCard extends BaseEDCard {
       .grade-class-min + .grade-class-max:before {
         content: " - ";
       }
+      .pagination {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 8px;
+      }
+      .pagination button {
+        border: 0;
+        background: none;
+        color: var(--primary-text-color);
+        cursor: pointer;
+        font-size: 1.2em;
+      }
+      .pagination button:disabled {
+        cursor: default;
+        opacity: 0.4;
+      }
     `;
   }
 
@@ -254,7 +342,7 @@ class EDGradesCard extends BaseEDCard {
       display_class_min: true,
       display_class_max: true,
       display_new_grade_notice: true,
-      max_grades: null,
+      max_grades: 5,
     };
   }
 

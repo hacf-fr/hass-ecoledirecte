@@ -48,7 +48,6 @@ from custom_components.ecole_directe.const import (
     FAKE_ON,
     FILENAME_QCM,
     FORCED_MODULES,
-    GRADES_TO_DISPLAY,
     INTEGRATION_PATH,
     LOGGER,
     MAX_DOCUMENT_CACHE_BYTES,
@@ -982,9 +981,6 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                             grades_evaluations = await client.get_grades_evaluations(
                                 eleve,
                                 year_data,
-                                self.config_entry.options.get(
-                                    "notes_affichees", GRADES_TO_DISPLAY
-                                ),
                             )
                             if "disciplines" in grades_evaluations:
                                 disciplines = grades_evaluations["disciplines"]

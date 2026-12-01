@@ -31,7 +31,6 @@ from custom_components.ecole_directe.helpers import get_unique_id
 from ..const import (
     EVENT_TYPE,
     FAKE_ON,
-    GRADES_TO_DISPLAY,
     HOMEWORK_DESC_MAX_LENGTH,
     INTEGRATION_PATH,
     LOGGER,
@@ -504,7 +503,6 @@ class EDApiClient:
         self,
         eleve: EDEleve,
         annee_scolaire: str,
-        grades_display: int = GRADES_TO_DISPLAY,
     ) -> dict:
         """Get grades."""
         if FAKE_ON:
@@ -532,8 +530,6 @@ class EDApiClient:
         response["disciplines"] = []
         data = json_resp["data"]
         response["periodes"] = get_periodes_moyennes_from_data(data)
-        index1 = 0
-        index2 = 0
         if "periodes" in data:
             data["periodes"].sort(key=operator.itemgetter("dateDebut"))
             for periode_json in data["periodes"]:
@@ -578,14 +574,7 @@ class EDApiClient:
                     grade_json.get("codeMatiere"),
                     grade_json.get("codePeriode"),
                 )
-                if grade_json["noteSur"] == "0":
-                    index1 += 1
-                    if index1 > grades_display:
-                        continue
-                else:
-                    index2 += 1
-                    if index2 > grades_display:
-                        continue
+                if grade_json["noteSur"] != "0":
                     grade = get_grade(grade_json, fallback_matiere)
                     response["notes"].append(grade)
                 evaluation = get_evaluation(grade_json, fallback_matiere)

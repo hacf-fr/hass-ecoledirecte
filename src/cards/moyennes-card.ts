@@ -15,17 +15,19 @@ class EDMoyennesCard extends BaseEDCard {
 
   getOverallAverageRow() {
     let overall_average_entity = `${this.config.entity}`;
+    const stateObj = this.hass.states[overall_average_entity];
 
-    if (!this.hass.states[overall_average_entity]) {
+    if (!stateObj) {
       return html``;
     }
 
-    let overall_average = this.hass.states[overall_average_entity].state;
+    let overall_average = stateObj.state;
 
-    if (!overall_average) {
+    if (!overall_average || overall_average === "unavailable") {
       return html``;
     }
 
+    const isCalculated = Boolean(stateObj.attributes?.["Moyenne calculée"]);
     let average = parseFloat(overall_average.replace(",", "."));
     let average_classes = [];
 
@@ -43,7 +45,7 @@ class EDMoyennesCard extends BaseEDCard {
           <span class="average-subject">Moyenne générale</span>
         </td>
         <td class="average-detail">
-          <span class="average-value"
+          <span class="average-value ${isCalculated ? "calculated-average" : ""}"
             ><span>${overall_average.replace(".", ",")}</span></span
           >
         </td>
@@ -53,6 +55,7 @@ class EDMoyennesCard extends BaseEDCard {
 
   getAverageRow(averageData) {
     let average = parseFloat(averageData.moyenne.replace(",", "."));
+    const isCalculated = Boolean(averageData.calculee);
 
     let average_classes = [];
 
@@ -82,7 +85,9 @@ class EDMoyennesCard extends BaseEDCard {
           <span class="average-subject">${averageData.nom}</span>
         </td>
         <td class="average-detail">
-          <span class="average-value">${averageData.moyenne}</span>
+          <span class="average-value ${isCalculated ? "calculated-average" : ""}"
+            >${averageData.moyenne}</span
+          >
           ${this.config.display_class_average && averageData.moyenneClasse
             ? html`<span class="average-class-average"
                 >Classe ${averageData.moyenneClasse}</span
@@ -110,6 +115,15 @@ class EDMoyennesCard extends BaseEDCard {
       const moyennes = this.getItems();
       const itemTemplates = [];
       const moyennesRows = [];
+      const hasCalculatedOverall = Boolean(
+        this.config.display_overall_average &&
+          stateObj.state &&
+          stateObj.state !== "unavailable" &&
+          stateObj.attributes?.["Moyenne calculée"]
+      );
+      const hasCalculatedDiscipline = moyennes.some((average) =>
+        Boolean(average?.calculee)
+      );
 
       if (this.config.display_overall_average) {
         moyennesRows.push(this.getOverallAverageRow());
@@ -121,6 +135,14 @@ class EDMoyennesCard extends BaseEDCard {
       }
 
       if (moyennesRows.length > 0) {
+        if (hasCalculatedOverall || hasCalculatedDiscipline) {
+          itemTemplates.push(
+            html`<div class="averages-legend">
+              <span class="calculated-average">En italique</span> : moyenne
+              calculée à partir des notes via l'intégration, et non pas la moyenne officielle de l'établissement
+            </div>`
+          );
+        }
         itemTemplates.push(
           html`<table>
             ${moyennesRows}
@@ -252,6 +274,15 @@ class EDMoyennesCard extends BaseEDCard {
       }
       .average-class-min + .average-class-max:before {
         content: " - ";
+      }
+      .calculated-average {
+        font-style: italic;
+      }
+      .averages-legend {
+        font-size: 0.8em;
+        color: var(--secondary-text-color, gray);
+        padding: 6px 10px 10px 10px;
+        text-align: right;
       }
     `;
   }

@@ -16,7 +16,6 @@ from __future__ import annotations
 import base64
 import json
 import operator
-import re
 from contextlib import suppress
 from datetime import datetime, time
 from pathlib import Path
@@ -44,9 +43,6 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from homeassistant.core import HomeAssistant
-
-# as per recommendation from @freylis, compile once only
-CLEANR = re.compile("<.*?>")
 
 
 class EDApiClientError(Exception):
@@ -412,7 +408,7 @@ class EDApiClient:
         LOGGER.warning("get_homeworks_by_date: [%s]", json_resp)
         return {}
 
-    async def get_homeworks(self, eleve: EDEleve, decode_html: bool) -> list[Any]:
+    async def get_homeworks(self, eleve: EDEleve) -> list[Any]:
         """Get homeworks."""
         if FAKE_ON:
             json_resp = await load_json_file(
@@ -440,18 +436,14 @@ class EDApiClient:
                             "aFaire" in matiere
                             and matiere["id"] == homework_json["idDevoir"]
                         ):
-                            hw = self.get_homework(
-                                matiere, key, decode_html, eleve.eleve_id
-                            )
+                            hw = self.get_homework(matiere, key, eleve.eleve_id)
                             homeworks.append(hw)
             if homeworks is not None:
                 homeworks.sort(key=operator.itemgetter("date"))
 
         return homeworks
 
-    def get_homework(
-        self, data: dict, pour_le: str, clean_content: bool, eleve_id: str
-    ) -> dict:
+    def get_homework(self, data: dict, pour_le: str, eleve_id: str) -> dict:
         """Get homework information."""
         a_faire_data = data.get("aFaire")
         a_faire = a_faire_data if isinstance(a_faire_data, dict) else {}
@@ -463,8 +455,6 @@ class EDApiClient:
                 contenu = str(contenu_raw)
         else:
             contenu = ""
-        if clean_content:
-            contenu = re.sub(CLEANR, "", contenu)
         return {
             "devoir_id": data.get("id"),
             "eleve_id": eleve_id,

@@ -34,6 +34,21 @@ class EDDevoirCardEditor extends BaseEDCardEditor {
         "display_done_devoir",
         this._config.display_done_devoir
       )}
+      ${this.buildSelectField(
+        "Format du contenu",
+        "allow_html",
+        [
+          { value: "text", label: "Texte uniquement" },
+          { value: "sanitize", label: "HTML assaini" },
+          {
+            value: "full_html",
+            label: "HTML complet (non assaini, risque de sécurité)",
+          },
+        ],
+        this._config.allow_html === true
+          ? "sanitize"
+          : this._config.allow_html || "text"
+      )}
       ${this.buildSwitchField(
         "Enable slider",
         "enable_slider",

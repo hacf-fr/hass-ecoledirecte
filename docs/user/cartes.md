@@ -78,3 +78,49 @@ entities:
 enable_slider: true
 ended_lessons: hide
 ```
+
+---
+
+## Carte Moyennes par période (`ecole_directe-moyennes_periode-card`)
+
+La carte **Moyennes par période** affiche le récapitulatif des moyennes générales d'un élève pour chaque période scolaire (trimestres, semestres, examens blancs et moyenne annuelle) à partir du capteur `Moyennes par période` (voir la [documentation des capteurs](capteurs.md#notes-et-moyennes)).
+
+### Fonctionnalités
+
+- **Vue synthétique par période** : chaque ligne présente une icône distincte (toque pour les périodes classiques et la période annuelle, document pour les examens blancs), le nom de la période, les statistiques de classe (`Min`, `Classe`, `Max`) et la moyenne générale de l'élève à droite.
+- **Périodes sans notes** : lorsqu'une période n'a pas encore de moyenne, la carte affiche « Pas encore de notes » en sous-titre et `-` à droite.
+- **Moyennes calculées et moyenne annuelle** :
+  - Si l'API Ecole Directe ne renvoie pas de moyenne générale pour une période déjà commencée, l'intégration la calcule automatiquement à partir des notes reçues.
+  - La moyenne annuelle (`Année`) est calculée automatiquement à partir des moyennes des périodes régulières (hors examens blancs) lorsqu'elle n'est pas fournie par l'API, et est toujours placée en fin de liste.
+  - Toute moyenne calculée localement par l'intégration est affichée en *italique* et accompagnée d'une légende explicative en haut de la carte.
+- **Filtrage configurable** : possibilité de masquer les examens blancs, la période annuelle, l'en-tête ou les statistiques de classe via l'éditeur visuel ou en YAML.
+
+### Options de configuration
+
+| Option | Type | Défaut | Description |
+| --- | --- | --- | --- |
+| `entity` | string | **Requis** | Entité capteur des moyennes par période (ex : `sensor.ed_lucas_dupont_moyennes_par_periode`). |
+| `display_header` | boolean | `true` | Affiche l'en-tête de la carte avec le prénom de l'élève. |
+| `display_class_average` | boolean | `true` | Affiche la moyenne de classe (`Classe: …`). |
+| `display_class_min` | boolean | `true` | Affiche la moyenne minimale de la classe (`Min: …`). |
+| `display_class_max` | boolean | `true` | Affiche la moyenne maximale de la classe (`Max: …`). |
+| `display_examens_blancs` | boolean | `true` | Affiche les périodes d'examens blancs (ex : Brevet blanc, Bac blanc). |
+| `display_annuel` | boolean | `true` | Affiche la ligne de la moyenne annuelle. |
+
+### Exemples de configuration YAML
+
+#### Configuration standard
+
+```yaml
+type: custom:ecole_directe-moyennes_periode-card
+entity: sensor.ed_lucas_dupont_moyennes_par_periode
+```
+
+#### Affichage compact sans en-tête et sans examens blancs
+
+```yaml
+type: custom:ecole_directe-moyennes_periode-card
+entity: sensor.ed_lucas_dupont_moyennes_par_periode
+display_header: false
+display_examens_blancs: false
+```

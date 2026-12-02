@@ -235,5 +235,5 @@ window.customCards.push({
   name: "Carte des moyennes par période pour Ecole Directe",
   description: "Affiche les moyennes par période pour Ecole Directe",
   documentationURL:
-    "https://github.com/hacf-fr/EcoleDirecteHACards?tab=readme-ov-file#moyennes",
+    "https://github.com/hacf-fr/hass-ecoledirecte/blob/main/docs/user/cartes.md#carte-moyennes-par-p%C3%A9riode-ecole_directe-moyennes_periode-card",
 });

@@ -58,17 +58,17 @@ Pour les attributs volumineux des devoirs et des emplois du temps, Home Assistan
 | --- | --- | --- |
 | Notes | Nombre de notes | `notes` : liste des notes |
 | Évaluations | Nombre d'évaluations | `Evaluations` : liste des évaluations ; `level_mapping` : correspondance entre niveaux et libellés |
-| Discipline (un capteur par matière) | Moyenne de la matière | `Code`, `Nom`, `Moyenne classe`, `Moyenne minimum`, `Moyenne maximum`, `Appréciations` |
-| Moyenne générale | Moyenne générale de la période courante | `Moyenne classe`, `Moyenne minimum`, `Moyenne maximum`, `Date de calcul`, `Disciplines` |
+| Discipline (un capteur par matière) | Moyenne de la matière | `Code`, `Nom`, `Moyenne classe`, `Moyenne minimum`, `Moyenne maximum`, `Appréciations`, `Moyenne calculée` |
+| Moyenne générale | Moyenne générale de la période courante | `Période`, `Moyenne classe`, `Moyenne minimum`, `Moyenne maximum`, `Date de calcul`, `Moyenne calculée`, `Disciplines` |
 | Moyennes par période | Nombre de périodes disponibles | `periodes` : liste des périodes et de leurs moyennes |
 
 Chaque élément de `notes` contient : `date`, `matiere`, `commentaire`, `note`, `sur`, `note_sur`, `coefficient`, `moyenne_classe`, `max`, `min`, `non_significatif`, `date_saisie` et `elements_programme`. Les éléments de programme contiennent `competence`, `descriptif`, `valeur` et `level`.
 
 Chaque élément de `Evaluations` peut contenir `devoir`, `date`, `date_saisie`, `matiere` et `elements_programme`. Chaque élément de programme d'une évaluation contient `competence`, `descriptif`, `valeur` et `level`. La correspondance `level_mapping` associe `1` à « Non atteint », `2` à « Partiellement atteint », `3` à « Atteint » et `4` à « Dépassé ».
 
-Les attributs `Disciplines` de la moyenne générale contiennent les matières avec `code`, `nom`, `moyenne`, `moyenneClasse`, `moyenneMin`, `moyenneMax` et `appreciations`.
+Les attributs `Disciplines` de la moyenne générale contiennent les matières avec `code`, `nom`, `moyenne`, `moyenneClasse`, `moyenneMin`, `moyenneMax`, `appreciations` et `calculee`.
 
-Chaque élément de `periodes` contient `idPeriode`, `codePeriode`, `nomPeriode`, `annuel`, `examenBlanc`, `cloture`, `dateDebut`, `dateFin` et `moyenne_generale`. Cette dernière contient `moyenneGenerale`, `moyenneClasse`, `moyenneMin`, `moyenneMax` et `dateCalcul`.
+Chaque élément de `periodes` contient `idPeriode`, `codePeriode`, `nomPeriode`, `annuel`, `examenBlanc`, `cloture`, `dateDebut`, `dateFin` et `moyenne_generale`. Cette dernière contient `moyenneGenerale`, `moyenneClasse`, `moyenneMin`, `moyenneMax`, `dateCalcul`, `calculee` (et `periode` lorsque calculée ou synchronisée). `calculee` (et l'attribut `Moyenne calculée`) vaut `true` lorsque la moyenne a été calculée localement par l'intégration faute de valeur renvoyée par Ecole Directe, et `false` lorsqu'elle provient de l'API.
 
 ## Vie scolaire
 

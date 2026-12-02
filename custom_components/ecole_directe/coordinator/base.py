@@ -1341,8 +1341,8 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         Returns events with a payload containing both the `previous` and
         `current` item when a matching previous item exists (or `None` if not).
-        Matching is attempted first by `item_identifier` (if provided) and
-        then by `compare_keys` as a fallback.
+        Matching uses `item_identifier` when provided and non-zero, falling
+        back to the lesson slot `(start_at, lesson, groupe_id)` otherwise.
         """
         try:
             if (
@@ -1352,30 +1352,30 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ):
                 return
 
+            previous_by_key: dict[tuple, list[dict]] = {}
+            for previous_item in previous_data[data_key]:
+                previous_by_key.setdefault(
+                    self._lesson_key(previous_item, item_identifier), []
+                ).append(previous_item)
+
             not_found_items: list[dict] = []
 
             for item in self.data[data_key]:
                 found = False
                 matched_previous = None
+                current_values = {key: item.get(key) for key in compare_keys}
 
-                for previous_item in previous_data[data_key]:
-                    # Identifier le même cours avec son ID
-                    if (
-                        item_identifier is not None
-                        and item_identifier in item
-                        and item_identifier in previous_item
-                        and item[item_identifier] == previous_item[item_identifier]
-                    ):
+                for previous_item in previous_by_key.get(
+                    self._lesson_key(item, item_identifier), []
+                ):
+                    if matched_previous is None:
                         matched_previous = previous_item
 
-                        previous_values = {
-                            key: previous_item.get(key) for key in compare_keys
-                        }
-
-                        current_values = {key: item.get(key) for key in compare_keys}
-
-                        if previous_values == current_values:
-                            found = True
+                    previous_values = {
+                        key: previous_item.get(key) for key in compare_keys
+                    }
+                    if previous_values == current_values:
+                        found = True
                         break
 
                 if not found:
@@ -1440,10 +1440,12 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         self.hass.bus.fire(EVENT_TYPE, event_data)
 
     @staticmethod
-    def _lesson_key(lesson: dict) -> tuple:
-        """Clé d'identification d'un cours (id si dispo, sinon créneau)."""
-        if lesson.get("id") is not None:
-            return ("id", lesson["id"])
+    def _lesson_key(lesson: dict, item_identifier: str | None = "id") -> tuple:
+        """Clé d'identification d'un cours (id valide si dispo, sinon créneau)."""
+        if item_identifier is not None:
+            lesson_id = lesson.get(item_identifier)
+            if lesson_id not in (None, 0, "", "0"):
+                return ("id", lesson_id)
         return (
             "slot",
             lesson.get("start_at"),
@@ -1472,7 +1474,11 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                 "is_modifie",
                 "is_annule",
             ]
-            previous_by_key = {self._lesson_key(m): m for m in previous}
+            previous_by_key: dict[tuple, list[dict]] = {}
+            for previous_item in previous:
+                previous_by_key.setdefault(self._lesson_key(previous_item), []).append(
+                    previous_item
+                )
             known_days = {n["start"].astimezone(self.timezone).date() for n in previous}
 
             for item in current:
@@ -1480,7 +1486,15 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                 if day not in known_days:
                     continue  # jour/semaine qui vient d'apparaître : pas un changement
 
-                matched_previous = previous_by_key.get(self._lesson_key(item))
+                current_values = {key: item.get(key) for key in compare_keys}
+                candidates = previous_by_key.get(self._lesson_key(item), [])
+                if any(
+                    {key: candidate.get(key) for key in compare_keys} == current_values
+                    for candidate in candidates
+                ):
+                    continue  # cours identique
+
+                matched_previous = candidates[0] if candidates else None
                 changes = {}
                 if matched_previous is not None:
                     for key in compare_keys:
@@ -1489,8 +1503,6 @@ class EDDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                                 "previous": matched_previous.get(key),
                                 "current": item.get(key),
                             }
-                    if not changes:
-                        continue  # cours identique
 
                 self.trigger_event(
                     "edt_changement",

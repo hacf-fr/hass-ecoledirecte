@@ -570,25 +570,39 @@ class EDApiClient:
                 break
 
         raw_notes = data.get("notes") if isinstance(data.get("notes"), list) else []
+        moyenne_sur = _get_moyenne_sur(data)
+        parametrage = data.get("parametrage")
+        lsun = data.get("LSUN")
         if active_periode is not None:
             response["disciplines"] = calculate_disciplines_averages(
                 response["disciplines"],
                 active_periode,
                 raw_notes,
-                lsun=data.get("LSUN"),
-                moyenne_sur=_get_moyenne_sur(data),
+                lsun=lsun,
+                moyenne_sur=moyenne_sur,
             )
             response["moyenne_generale"] = calculate_moyenne_generale(
                 response["moyenne_generale"],
                 response["disciplines"],
                 active_periode,
-                parametrage=data.get("parametrage"),
+                parametrage=parametrage,
             )
             _sync_active_periode_moyenne(
                 response["periodes"],
                 active_periode,
                 response["moyenne_generale"],
             )
+
+        if "periodes" in data and isinstance(data["periodes"], list):
+            _fill_started_periodes_moyennes(
+                response["periodes"],
+                data["periodes"],
+                raw_notes,
+                lsun=lsun,
+                moyenne_sur=moyenne_sur,
+                parametrage=parametrage,
+            )
+            response["periodes"] = calculate_annual_average(response["periodes"])
 
         if "notes" in data:
             data["notes"].sort(key=operator.itemgetter("dateSaisie"))
@@ -866,8 +880,11 @@ class EDApiClient:
 def get_periodes_moyennes_from_data(data: dict) -> list[dict]:
     """Récupère l'ensemble des périodes avec leurs moyennes générales."""
     periodes_result = []
-    # Trier les périodes par date de début
-    periodes = sorted(data.get("periodes", []), key=operator.itemgetter("dateDebut"))
+    # Trier les périodes par date de début en plaçant la période annuelle à la fin
+    periodes = sorted(
+        data.get("periodes", []),
+        key=lambda p: (bool(p.get("annuel", False)), p.get("dateDebut", "")),
+    )
 
     for periode_json in periodes:
         # On extrait les infos de base de la période
@@ -1359,6 +1376,120 @@ def _sync_active_periode_moyenne(
             if _parse_float(existing_val) is None:
                 periode_info["moyenne_generale"] = dict(moyenne_generale)
             break
+
+
+def _fill_started_periodes_moyennes(
+    periodes: list[dict[str, Any]],
+    raw_periodes: list[dict[str, Any]],
+    notes: list[dict[str, Any]],
+    *,
+    lsun: Any | None = None,
+    moyenne_sur: float = DEFAULT_MOYENNE_SUR,
+    parametrage: Any | None = None,
+) -> None:
+    """Calculate missing general averages for non-annual periods that have started."""
+    now = datetime.now()
+    raw_by_code = {
+        str(p.get("codePeriode") or p.get("idPeriode") or ""): p
+        for p in raw_periodes
+        if isinstance(p, dict)
+    }
+
+    for periode_info in periodes:
+        if periode_info.get("annuel") is True:
+            continue
+        existing = periode_info.get("moyenne_generale")
+        existing_dict = existing if isinstance(existing, dict) else {}
+        if _parse_float(existing_dict.get("moyenneGenerale")) is not None:
+            continue
+
+        date_debut = str(periode_info.get("dateDebut") or "").strip()
+        if not date_debut:
+            continue
+        try:
+            if now < datetime.strptime(date_debut, "%Y-%m-%d"):
+                continue
+        except ValueError:
+            continue
+
+        code = str(
+            periode_info.get("codePeriode") or periode_info.get("idPeriode") or ""
+        )
+        raw_periode = raw_by_code.get(code)
+        if raw_periode is None:
+            continue
+
+        disciplines = calculate_disciplines_averages(
+            get_disciplines_periode(raw_periode),
+            raw_periode,
+            notes,
+            lsun=lsun,
+            moyenne_sur=moyenne_sur,
+        )
+        computed = calculate_moyenne_generale(
+            existing_dict,
+            disciplines,
+            raw_periode,
+            parametrage=parametrage,
+        )
+        if _parse_float(computed.get("moyenneGenerale")) is not None:
+            periode_info["moyenne_generale"] = computed
+
+
+def calculate_annual_average(periodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compute annual period general average from non-annual, non-mock periods when missing."""
+    result: list[dict[str, Any]] = [
+        {
+            **p,
+            "moyenne_generale": dict(p["moyenne_generale"])
+            if isinstance(p.get("moyenne_generale"), dict)
+            else {},
+        }
+        for p in periodes
+    ]
+
+    generales: list[float] = []
+    classes: list[float] = []
+    for periode_info in result:
+        if (
+            periode_info.get("annuel") is True
+            or periode_info.get("examenBlanc") is True
+        ):
+            continue
+        mg = periode_info.get("moyenne_generale")
+        if not isinstance(mg, dict):
+            continue
+        val = _parse_float(mg.get("moyenneGenerale"))
+        if val is not None:
+            generales.append(val)
+        classe_val = _parse_float(mg.get("moyenneClasse"))
+        if classe_val is not None:
+            classes.append(classe_val)
+
+    if not generales:
+        return result
+
+    computed_generale = _format_moyenne(sum(generales) / len(generales))
+    computed_classe = _format_moyenne(sum(classes) / len(classes)) if classes else ""
+
+    for periode_info in result:
+        if periode_info.get("annuel") is not True:
+            continue
+        mg = periode_info.get("moyenne_generale", {})
+        if _parse_float(mg.get("moyenneGenerale")) is not None:
+            continue
+        periode_info["moyenne_generale"] = {
+            "moyenneGenerale": computed_generale,
+            "moyenneClasse": mg.get("moyenneClasse") or computed_classe,
+            "moyenneMin": mg.get("moyenneMin", ""),
+            "moyenneMax": mg.get("moyenneMax", ""),
+            "dateCalcul": mg.get("dateCalcul")
+            or datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "periode": mg.get("periode") or (periode_info.get("nomPeriode") or ""),
+            "calculee": True,
+        }
+
+    return result
 
 
 def get_disciplines_periode(data: Any) -> list:

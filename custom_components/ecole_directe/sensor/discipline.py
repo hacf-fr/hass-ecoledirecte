@@ -51,21 +51,30 @@ class EDDisciplineSensor(EDGenericSensor):
         self.unique_id = f"ed_{eleve.get_fullname_lower()}_{get_unique_id(nom)}"
 
     @property
+    def native_value(self) -> Any:
+        """Return the state of the sensor."""
+        discipline = self.coordinator.data.get(self._key)
+        if isinstance(discipline, dict) and "moyenne" in discipline:
+            return discipline["moyenne"]
+        return "unavailable"
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the state attributes."""
-        discipline = self.coordinator.data[self._key]
-        attributes = []
-        attributes.append({"code": discipline["code"]})
-
+        discipline = self.coordinator.data.get(self._key)
         result = super().extra_state_attributes
+        if not isinstance(discipline, dict):
+            return result
+
         result.update(
             {
-                "Code": discipline["code"],
-                "Nom": discipline["nom"],
-                "Moyenne classe": discipline["moyenneClasse"],
-                "Moyenne minimum": discipline["moyenneMin"],
-                "Moyenne maximum": discipline["moyenneMax"],
-                "Appréciations": discipline["appreciations"],
+                "Code": discipline.get("code", ""),
+                "Nom": discipline.get("nom", ""),
+                "Moyenne classe": discipline.get("moyenneClasse", ""),
+                "Moyenne minimum": discipline.get("moyenneMin", ""),
+                "Moyenne maximum": discipline.get("moyenneMax", ""),
+                "Appréciations": discipline.get("appreciations", ""),
+                "Moyenne calculée": discipline.get("calculee", False),
             }
         )
         return result

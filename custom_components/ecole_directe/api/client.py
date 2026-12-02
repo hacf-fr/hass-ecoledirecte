@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import operator
 from contextlib import suppress
 from datetime import datetime, time
@@ -523,47 +524,71 @@ class EDApiClient:
             LOGGER.warning("get_grades_evaluations: [%s]", json_resp)
             return {}
 
-        response = {}
+        response: dict[str, Any] = {}
         response["notes"] = []
         response["moyenne_generale"] = {}
         response["evaluations"] = []
         response["disciplines"] = []
         data = json_resp["data"]
         response["periodes"] = get_periodes_moyennes_from_data(data)
+        active_periode: dict[str, Any] | None = None
         if "periodes" in data:
             data["periodes"].sort(key=operator.itemgetter("dateDebut"))
+            now = datetime.now()
             for periode_json in data["periodes"]:
                 if periode_json["annuel"] is True:
                     continue
-                if datetime.now() < datetime.strptime(
-                    periode_json["dateDebut"], "%Y-%m-%d"
-                ):
+                if now < datetime.strptime(periode_json["dateDebut"], "%Y-%m-%d"):
                     continue
-                if datetime.now() > datetime.strptime(
+                if now > datetime.strptime(
                     periode_json["dateFin"] + " 23:59:59", "%Y-%m-%d %H:%M:%S"
                 ):
                     continue
+                active_periode = periode_json
                 response["disciplines"] = get_disciplines_periode(periode_json)
-                if "ensembleMatieres" in periode_json:
+                if "ensembleMatieres" in periode_json and isinstance(
+                    periode_json["ensembleMatieres"], dict
+                ):
+                    ensemble = periode_json["ensembleMatieres"]
                     response["moyenne_generale"] = {
                         "moyenneGenerale": (
-                            periode_json["ensembleMatieres"].get("moyenneGenerale")
-                            or ""
+                            ensemble.get("moyenneGenerale") or ""
                         ).replace(",", "."),
-                        "moyenneClasse": (
-                            periode_json["ensembleMatieres"].get("moyenneClasse") or ""
-                        ).replace(",", "."),
-                        "moyenneMin": (
-                            periode_json["ensembleMatieres"].get("moyenneMin") or ""
-                        ).replace(",", "."),
-                        "moyenneMax": (
-                            periode_json["ensembleMatieres"].get("moyenneMax") or ""
-                        ).replace(",", "."),
-                        "dateCalcul": (
-                            periode_json["ensembleMatieres"].get("dateCalcul") or ""
+                        "moyenneClasse": (ensemble.get("moyenneClasse") or "").replace(
+                            ",", "."
                         ),
+                        "moyenneMin": (ensemble.get("moyenneMin") or "").replace(
+                            ",", "."
+                        ),
+                        "moyenneMax": (ensemble.get("moyenneMax") or "").replace(
+                            ",", "."
+                        ),
+                        "dateCalcul": (ensemble.get("dateCalcul") or ""),
+                        "periode": (periode_json.get("periode") or "").strip(),
+                        "calculee": False,
                     }
                 break
+
+        raw_notes = data.get("notes") if isinstance(data.get("notes"), list) else []
+        if active_periode is not None:
+            response["disciplines"] = calculate_disciplines_averages(
+                response["disciplines"],
+                active_periode,
+                raw_notes,
+                lsun=data.get("LSUN"),
+                moyenne_sur=_get_moyenne_sur(data),
+            )
+            response["moyenne_generale"] = calculate_moyenne_generale(
+                response["moyenne_generale"],
+                response["disciplines"],
+                active_periode,
+                parametrage=data.get("parametrage"),
+            )
+            _sync_active_periode_moyenne(
+                response["periodes"],
+                active_periode,
+                response["moyenne_generale"],
+            )
 
         if "notes" in data:
             data["notes"].sort(key=operator.itemgetter("dateSaisie"))
@@ -870,6 +895,7 @@ def get_periodes_moyennes_from_data(data: dict) -> list[dict]:
                 "moyenneMin": (ensemble.get("moyenneMin") or "").replace(",", "."),
                 "moyenneMax": (ensemble.get("moyenneMax") or "").replace(",", "."),
                 "dateCalcul": ensemble.get("dateCalcul", ""),
+                "calculee": False,
             }
         periodes_result.append(periode_info)
     return periodes_result
@@ -962,14 +988,392 @@ def get_grade(data: Any, fallback_matiere: str | None = None) -> dict:
     }
 
 
+DEFAULT_MOYENNE_SUR = 20.0
+
+
+def _parse_float(value: Any) -> float | None:
+    """Parse a numeric value (accepting comma decimals) into a finite float."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else None
+    text = str(value).strip().replace("\u00a0", "").replace(",", ".")
+    if not text:
+        return None
+    try:
+        parsed = float(text)
+    except ValueError:
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _format_moyenne(value: float) -> str:
+    """Format a computed average as a dot-decimal string with 2 decimals."""
+    return f"{round(value, 2) + 0.0:.2f}"
+
+
+def _get_moyenne_sur(data: dict[str, Any]) -> float:
+    """Return the target scale for averages from API parametrage (default 20)."""
+    parametrage = data.get("parametrage")
+    if isinstance(parametrage, dict):
+        moyenne_sur = _parse_float(parametrage.get("moyenneSur"))
+        if moyenne_sur is not None and moyenne_sur > 0:
+            return moyenne_sur
+    return DEFAULT_MOYENNE_SUR
+
+
+def _note_matches_periode(
+    grade_json: dict[str, Any],
+    periode_json: dict[str, Any],
+) -> bool:
+    """Return True if a raw grade belongs to the given period."""
+    periode_code = str(
+        periode_json.get("codePeriode") or periode_json.get("idPeriode") or ""
+    ).strip()
+    grade_periode = str(grade_json.get("codePeriode") or "").strip()
+    if periode_code and grade_periode:
+        return grade_periode == periode_code
+
+    grade_date = str(grade_json.get("date") or "").strip()
+    date_debut = str(periode_json.get("dateDebut") or "").strip()
+    date_fin = str(periode_json.get("dateFin") or "").strip()
+    if grade_date and date_debut and date_fin:
+        return date_debut <= grade_date <= date_fin
+    return False
+
+
+def _aggregate_notes_by_discipline(
+    periode_json: dict[str, Any],
+    notes: list[dict[str, Any]],
+    lsun: Any | None,
+    moyenne_sur: float,
+) -> dict[str, dict[str, Any]]:
+    """Aggregate weighted student and class grade totals per discipline for a period."""
+    periode_code = str(
+        periode_json.get("codePeriode") or periode_json.get("idPeriode") or ""
+    ).strip()
+    stats: dict[str, dict[str, Any]] = {}
+
+    for grade_json in notes:
+        if not isinstance(grade_json, dict):
+            continue
+        if not _note_matches_periode(grade_json, periode_json):
+            continue
+        if grade_json.get("nonSignificatif") is True:
+            continue
+
+        note_sur = _parse_float(grade_json.get("noteSur"))
+        if note_sur is None or note_sur <= 0:
+            continue
+
+        coef_raw = grade_json.get("coef")
+        coef = (
+            1.0
+            if coef_raw is None or str(coef_raw).strip() == ""
+            else _parse_float(coef_raw)
+        )
+        if coef is None or coef <= 0:
+            continue
+
+        valeur = (
+            None
+            if grade_json.get("enLettre") is True
+            else _parse_float(grade_json.get("valeur"))
+        )
+        moyenne_classe_val = _parse_float(grade_json.get("moyenneClasse"))
+        if valeur is None and moyenne_classe_val is None:
+            continue
+
+        code_matiere = str(grade_json.get("codeMatiere") or "").strip().lower()
+        libelle_raw = str(grade_json.get("libelleMatiere") or "").strip()
+        is_sous_matiere = bool(grade_json.get("codeSousMatiere"))
+        if is_sous_matiere:
+            parent_libelle = get_lsun_libelle_matiere(
+                lsun,
+                grade_json.get("codeMatiere"),
+                periode_code or grade_json.get("codePeriode"),
+            )
+            if parent_libelle:
+                libelle_raw = parent_libelle
+        nom_matiere = libelle_raw.lower()
+
+        key = code_matiere or nom_matiere
+        if not key:
+            continue
+
+        entry = stats.get(key)
+        if entry is None:
+            entry = {
+                "code": code_matiere,
+                "nom": nom_matiere or code_matiere,
+                "has_main_label": not is_sous_matiere,
+                "student_sum": 0.0,
+                "student_coef": 0.0,
+                "class_sum": 0.0,
+                "class_coef": 0.0,
+            }
+            stats[key] = entry
+        elif not entry["has_main_label"] and not is_sous_matiere and nom_matiere:
+            entry["nom"] = nom_matiere
+            entry["has_main_label"] = True
+
+        if valeur is not None:
+            entry["student_sum"] += (valeur / note_sur) * moyenne_sur * coef
+            entry["student_coef"] += coef
+
+        if moyenne_classe_val is not None:
+            entry["class_sum"] += (moyenne_classe_val / note_sur) * moyenne_sur * coef
+            entry["class_coef"] += coef
+
+    return stats
+
+
+def _find_discipline_stat(
+    discipline: dict[str, Any],
+    stats: dict[str, dict[str, Any]],
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Find the aggregated note stats matching a discipline dict."""
+    disc_code = str(discipline.get("code") or "").strip().lower()
+    disc_nom = str(discipline.get("nom") or "").strip().lower()
+    if disc_code and disc_code in stats:
+        return disc_code, stats[disc_code]
+    if disc_nom and disc_nom in stats:
+        return disc_nom, stats[disc_nom]
+    if disc_nom:
+        for key, candidate in stats.items():
+            if candidate["nom"] == disc_nom:
+                return key, candidate
+    return None, None
+
+
+def calculate_disciplines_averages(
+    disciplines: list[dict[str, Any]],
+    periode_json: dict[str, Any],
+    notes: list[dict[str, Any]],
+    lsun: Any | None = None,
+    moyenne_sur: float = DEFAULT_MOYENNE_SUR,
+) -> list[dict[str, Any]]:
+    """Fill missing or empty discipline averages from active-period grades."""
+    stats = _aggregate_notes_by_discipline(periode_json, notes, lsun, moyenne_sur)
+    result: list[dict[str, Any]] = [
+        {**d, "calculee": d.get("calculee", False)} for d in disciplines
+    ]
+    matched_keys: set[str] = set()
+
+    for discipline in result:
+        stat_key, stat = _find_discipline_stat(discipline, stats)
+        if stat_key is None or stat is None:
+            continue
+        matched_keys.add(stat_key)
+        if _parse_float(discipline.get("moyenne")) is None and stat["student_coef"] > 0:
+            discipline["moyenne"] = _format_moyenne(
+                stat["student_sum"] / stat["student_coef"]
+            )
+            discipline["calculee"] = True
+        if (
+            _parse_float(discipline.get("moyenneClasse")) is None
+            and stat["class_coef"] > 0
+        ):
+            discipline["moyenneClasse"] = _format_moyenne(
+                stat["class_sum"] / stat["class_coef"]
+            )
+
+    for key, stat in stats.items():
+        if key in matched_keys or stat["student_coef"] <= 0:
+            continue
+        result.append(
+            {
+                "code": stat["code"],
+                "nom": stat["nom"],
+                "moyenne": _format_moyenne(stat["student_sum"] / stat["student_coef"]),
+                "moyenneClasse": (
+                    _format_moyenne(stat["class_sum"] / stat["class_coef"])
+                    if stat["class_coef"] > 0
+                    else ""
+                ),
+                "moyenneMin": "",
+                "moyenneMax": "",
+                "appreciations": "",
+                "calculee": True,
+            }
+        )
+
+    return result
+
+
+def _get_discipline_coefs(
+    periode_json: dict[str, Any],
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Extract subject coefficients from raw periode ensembleMatieres.disciplines."""
+    coefs_by_code: dict[str, float] = {}
+    coefs_by_nom: dict[str, float] = {}
+    ensemble = periode_json.get("ensembleMatieres")
+    if not isinstance(ensemble, dict):
+        return coefs_by_code, coefs_by_nom
+    raw_disciplines = ensemble.get("disciplines")
+    if not isinstance(raw_disciplines, list):
+        return coefs_by_code, coefs_by_nom
+
+    for disc_json in raw_disciplines:
+        if not isinstance(disc_json, dict):
+            continue
+        if disc_json.get("codeSousMatiere"):
+            continue
+        if disc_json.get("groupeMatiere") is True:
+            continue
+        coef = _parse_float(disc_json.get("coef"))
+        if coef is None:
+            continue
+        code = str(disc_json.get("codeMatiere") or "").strip().lower()
+        nom = str(disc_json.get("discipline") or "").strip().lower()
+        if code:
+            coefs_by_code[code] = coef
+        if nom:
+            coefs_by_nom[nom] = coef
+    return coefs_by_code, coefs_by_nom
+
+
+def _weighted_discipline_average(
+    disciplines: list[dict[str, Any]],
+    field: str,
+    coefs_by_code: dict[str, float],
+    coefs_by_nom: dict[str, float],
+    *,
+    use_subject_coef: bool,
+) -> str | None:
+    """Compute weighted (or simple) average across disciplines for a given field."""
+    entries: list[tuple[float, float | None]] = []
+    for discipline in disciplines:
+        val = _parse_float(discipline.get(field))
+        if val is None:
+            continue
+        code = str(discipline.get("code") or "").strip().lower()
+        nom = str(discipline.get("nom") or "").strip().lower()
+        coef = coefs_by_code.get(code)
+        if coef is None:
+            coef = coefs_by_nom.get(nom)
+        entries.append((val, coef))
+
+    if not entries:
+        return None
+
+    has_positive_coef = any(coef is not None and coef > 0 for _, coef in entries)
+    if use_subject_coef and has_positive_coef:
+        weighted_sum = 0.0
+        total_coef = 0.0
+        for val, coef in entries:
+            weight = 1.0 if coef is None else coef
+            if weight > 0:
+                weighted_sum += val * weight
+                total_coef += weight
+        if total_coef > 0:
+            return _format_moyenne(weighted_sum / total_coef)
+        return None
+
+    return _format_moyenne(sum(val for val, _ in entries) / len(entries))
+
+
+def calculate_moyenne_generale(
+    moyenne_generale: dict[str, Any],
+    disciplines: list[dict[str, Any]],
+    periode_json: dict[str, Any],
+    parametrage: Any | None = None,
+) -> dict[str, Any]:
+    """Compute general average from disciplines when missing or empty from API."""
+    periode_name = (periode_json.get("periode") or "").strip()
+    if _parse_float(moyenne_generale.get("moyenneGenerale")) is not None:
+        if "calculee" in moyenne_generale and "periode" in moyenne_generale:
+            return moyenne_generale
+        return {
+            **moyenne_generale,
+            "periode": moyenne_generale.get("periode", periode_name),
+            "calculee": moyenne_generale.get("calculee", False),
+        }
+
+    coefs_by_code, coefs_by_nom = _get_discipline_coefs(periode_json)
+    use_subject_coef = (
+        bool(parametrage["moyenneCoefMatiere"])
+        if isinstance(parametrage, dict) and "moyenneCoefMatiere" in parametrage
+        else True
+    )
+
+    computed_generale = _weighted_discipline_average(
+        disciplines,
+        "moyenne",
+        coefs_by_code,
+        coefs_by_nom,
+        use_subject_coef=use_subject_coef,
+    )
+    if computed_generale is None:
+        return moyenne_generale
+
+    result = {
+        "moyenneGenerale": computed_generale,
+        "moyenneClasse": moyenne_generale.get("moyenneClasse", ""),
+        "moyenneMin": moyenne_generale.get("moyenneMin", ""),
+        "moyenneMax": moyenne_generale.get("moyenneMax", ""),
+        "dateCalcul": moyenne_generale.get("dateCalcul", ""),
+        "periode": moyenne_generale.get("periode") or periode_name,
+        "calculee": True,
+    }
+    if _parse_float(result["moyenneClasse"]) is None:
+        computed_classe = _weighted_discipline_average(
+            disciplines,
+            "moyenneClasse",
+            coefs_by_code,
+            coefs_by_nom,
+            use_subject_coef=use_subject_coef,
+        )
+        if computed_classe is not None:
+            result["moyenneClasse"] = computed_classe
+    if not result["dateCalcul"]:
+        result["dateCalcul"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    return result
+
+
+def _sync_active_periode_moyenne(
+    periodes: list[dict[str, Any]],
+    active_periode: dict[str, Any],
+    moyenne_generale: dict[str, Any],
+) -> None:
+    """Sync a calculated active-period general average into the periodes list."""
+    if (
+        not moyenne_generale
+        or _parse_float(moyenne_generale.get("moyenneGenerale")) is None
+    ):
+        return
+    active_code = active_periode.get("codePeriode") or active_periode.get("idPeriode")
+    if not active_code:
+        return
+    for periode_info in periodes:
+        if (
+            periode_info.get("codePeriode") == active_code
+            or periode_info.get("idPeriode") == active_code
+        ):
+            existing = periode_info.get("moyenne_generale")
+            existing_val = (
+                existing.get("moyenneGenerale") if isinstance(existing, dict) else None
+            )
+            if _parse_float(existing_val) is None:
+                periode_info["moyenne_generale"] = dict(moyenne_generale)
+            break
+
+
 def get_disciplines_periode(data: Any) -> list:
     """Get periode information."""
     disciplines = []
     try:
-        if "ensembleMatieres" in data and "disciplines" in data["ensembleMatieres"]:
+        if (
+            "ensembleMatieres" in data
+            and isinstance(data["ensembleMatieres"], dict)
+            and "disciplines" in data["ensembleMatieres"]
+        ):
             for discipline_json in data["ensembleMatieres"]["disciplines"]:
                 if (
                     "codeSousMatiere" in discipline_json
+                    and discipline_json["codeSousMatiere"]
                     and len(discipline_json["codeSousMatiere"]) > 0
                 ):
                     continue
@@ -979,19 +1383,20 @@ def get_disciplines_periode(data: Any) -> list:
                 ):
                     continue
                 discipline = {
-                    "code": discipline_json.get("codeMatiere", "").lower(),
-                    "nom": discipline_json.get("discipline", "").lower(),
-                    "moyenne": discipline_json.get("moyenne", "").replace(",", "."),
-                    "moyenneClasse": discipline_json.get("moyenneClasse", "").replace(
+                    "code": (discipline_json.get("codeMatiere") or "").lower(),
+                    "nom": (discipline_json.get("discipline") or "").lower(),
+                    "moyenne": (discipline_json.get("moyenne") or "").replace(",", "."),
+                    "moyenneClasse": (
+                        discipline_json.get("moyenneClasse") or ""
+                    ).replace(",", "."),
+                    "moyenneMin": (discipline_json.get("moyenneMin") or "").replace(
                         ",", "."
                     ),
-                    "moyenneMin": discipline_json.get("moyenneMin", "").replace(
-                        ",", "."
-                    ),
-                    "moyenneMax": discipline_json.get("moyenneMax", "").replace(
+                    "moyenneMax": (discipline_json.get("moyenneMax") or "").replace(
                         ",", "."
                     ),
                     "appreciations": discipline_json.get("appreciations", ""),
+                    "calculee": False,
                 }
                 disciplines.append(discipline)
     except Exception:

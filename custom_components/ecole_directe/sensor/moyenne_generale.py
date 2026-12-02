@@ -50,24 +50,34 @@ class EDMoyenneGeneraleSensor(EDGenericSensor):
             self._state = "unavailable"
 
     @property
+    def native_value(self) -> Any:
+        """Return the state of the sensor."""
+        moyenne = self.coordinator.data.get(self._key)
+        if isinstance(moyenne, dict) and "moyenneGenerale" in moyenne:
+            return moyenne["moyenneGenerale"]
+        return "unavailable"
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the state attributes."""
-        moyenne = self.coordinator.data[self._key]
+        moyenne = self.coordinator.data.get(self._key)
         result = super().extra_state_attributes
 
         if moyenne is None or moyenne == {} or self._child_info is None:
             return result
 
-        disciplines = self.coordinator.data[
-            f"{self._child_info.get_fullname_lower()}_disciplines"
-        ]
+        disciplines = self.coordinator.data.get(
+            f"{self._child_info.get_fullname_lower()}_disciplines", []
+        )
 
         result.update(
             {
-                "Moyenne classe": moyenne["moyenneClasse"],
-                "Moyenne minimum": moyenne["moyenneMin"],
-                "Moyenne maximum": moyenne["moyenneMax"],
-                "Date de calcul": moyenne["dateCalcul"],
+                "Période": moyenne.get("periode", ""),
+                "Moyenne classe": moyenne.get("moyenneClasse", ""),
+                "Moyenne minimum": moyenne.get("moyenneMin", ""),
+                "Moyenne maximum": moyenne.get("moyenneMax", ""),
+                "Date de calcul": moyenne.get("dateCalcul", ""),
+                "Moyenne calculée": moyenne.get("calculee", False),
                 "Disciplines": disciplines,
             }
         )

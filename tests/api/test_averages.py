@@ -16,9 +16,11 @@ import pytest
 from custom_components.ecole_directe.api.client import (
     EDApiClient,
     EDEleve,
+    calculate_annual_average,
     calculate_disciplines_averages,
     calculate_moyenne_generale,
     get_disciplines_periode,
+    get_periodes_moyennes_from_data,
 )
 from custom_components.ecole_directe.sensor.discipline import (
     ENTITY_DESCRIPTIONS as DISCIPLINE_DESCRIPTIONS,
@@ -776,3 +778,200 @@ def test_moyenne_generale_and_discipline_sensors_update_dynamically(
     assert disc_sensor.native_value == "15.50"
     assert disc_sensor.extra_state_attributes["Moyenne classe"] == "12.25"
     assert disc_sensor.extra_state_attributes["Moyenne calculée"] is True
+
+
+@pytest.mark.unit
+def test_calculate_annual_average_from_periods_excludes_mock_exams() -> None:
+    """Annual average is computed from non-annual, non-examenBlanc periods."""
+    periodes = [
+        {
+            "codePeriode": "A001",
+            "nomPeriode": "1er Semestre",
+            "annuel": False,
+            "examenBlanc": False,
+            "moyenne_generale": {
+                "moyenneGenerale": "19.75",
+                "moyenneClasse": "17.33",
+                "moyenneMin": "12.85",
+                "moyenneMax": "19.75",
+                "calculee": False,
+            },
+        },
+        {
+            "codePeriode": "A002",
+            "nomPeriode": "2ème Semestre",
+            "annuel": False,
+            "examenBlanc": False,
+            "moyenne_generale": {
+                "moyenneGenerale": "15.25",
+                "moyenneClasse": "14.67",
+                "moyenneMin": "10.00",
+                "moyenneMax": "18.50",
+                "calculee": False,
+            },
+        },
+        {
+            "codePeriode": "A003X001",
+            "nomPeriode": "Examen Blanc",
+            "annuel": False,
+            "examenBlanc": True,
+            "moyenne_generale": {
+                "moyenneGenerale": "5.00",
+                "moyenneClasse": "8.00",
+                "calculee": False,
+            },
+        },
+        {
+            "codePeriode": "A999Z",
+            "nomPeriode": "Année",
+            "annuel": True,
+            "examenBlanc": False,
+            "moyenne_generale": {
+                "moyenneGenerale": "",
+                "moyenneClasse": "",
+                "moyenneMin": "",
+                "moyenneMax": "",
+                "dateCalcul": "",
+                "calculee": False,
+            },
+        },
+    ]
+
+    result = calculate_annual_average(periodes)
+    annuel = result[-1]["moyenne_generale"]
+
+    assert annuel["moyenneGenerale"] == "17.50"
+    assert annuel["moyenneClasse"] == "16.00"
+    assert annuel["periode"] == "Année"
+    assert annuel["calculee"] is True
+    assert annuel["dateCalcul"] != ""
+
+
+@pytest.mark.unit
+def test_calculate_annual_average_preserves_api_value_and_handles_empty() -> None:
+    """Annual average is preserved if already provided by API and skipped if no periods have grades."""
+    with_api_value = [
+        {
+            "codePeriode": "A001",
+            "nomPeriode": "Période 1",
+            "annuel": False,
+            "examenBlanc": False,
+            "moyenne_generale": {"moyenneGenerale": "18.00", "calculee": False},
+        },
+        {
+            "codePeriode": "A999Z",
+            "nomPeriode": "Année",
+            "annuel": True,
+            "examenBlanc": False,
+            "moyenne_generale": {"moyenneGenerale": "14.00", "calculee": False},
+        },
+    ]
+    res_preserved = calculate_annual_average(with_api_value)
+    assert res_preserved[-1]["moyenne_generale"]["moyenneGenerale"] == "14.00"
+    assert res_preserved[-1]["moyenne_generale"]["calculee"] is False
+
+    no_grades = [
+        {
+            "codePeriode": "A001",
+            "nomPeriode": "Période 1",
+            "annuel": False,
+            "examenBlanc": False,
+            "moyenne_generale": {"moyenneGenerale": "", "calculee": False},
+        },
+        {
+            "codePeriode": "A999Z",
+            "nomPeriode": "Année",
+            "annuel": True,
+            "examenBlanc": False,
+            "moyenne_generale": {"moyenneGenerale": "", "calculee": False},
+        },
+    ]
+    res_empty = calculate_annual_average(no_grades)
+    assert res_empty[-1]["moyenne_generale"]["moyenneGenerale"] == ""
+    assert res_empty[-1]["moyenne_generale"]["calculee"] is False
+
+
+@pytest.mark.unit
+def test_get_periodes_places_annual_period_last() -> None:
+    """Annual period is sorted after regular periods even with the same dateDebut."""
+    raw = json.loads(FIXTURE_2232_PATH.read_text(encoding="utf-8"))
+    periodes = get_periodes_moyennes_from_data(raw["data"])
+
+    assert periodes[-1]["annuel"] is True
+    assert periodes[-1]["codePeriode"] == "A999Z"
+
+
+@pytest.mark.unit
+async def test_get_grades_evaluations_calculates_past_active_and_annual_averages(
+    tmp_path: Path,
+) -> None:
+    """When API omits general averages, past, active and annual periods are all computed."""
+    hass = MagicMock()
+    hass.config.config_dir = str(tmp_path)
+
+    client = EDApiClient("user", "pass", hass)
+    client.ed_client = MagicMock()
+    eleve = EDEleve(
+        modules=["NOTES"],
+        eleve_id="2232",
+        first_name="Benjamin",
+        last_name="No Name",
+    )
+
+    api_payload = {
+        "code": 200,
+        "data": {
+            "periodes": [
+                _make_periode(
+                    code_periode="A001",
+                    date_debut="2025-09-02",
+                    date_fin="2025-11-30",
+                    ensemble_matieres={"moyenneGenerale": "", "disciplines": []},
+                ),
+                _make_periode(
+                    code_periode="A002",
+                    date_debut="2025-12-01",
+                    date_fin="2026-03-14",
+                    ensemble_matieres={"moyenneGenerale": "", "disciplines": []},
+                ),
+                _make_periode(
+                    code_periode="A999Z",
+                    date_debut="2025-09-02",
+                    date_fin="2026-06-30",
+                    annuel=True,
+                    ensemble_matieres={"disciplines": []},
+                ),
+            ],
+            "notes": [
+                _make_grade(
+                    code_periode="A001",
+                    code_matiere="MATHS",
+                    valeur="18",
+                    moyenne_classe="14",
+                ),
+                _make_grade(
+                    code_periode="A002",
+                    code_matiere="MATHS",
+                    valeur="12",
+                    moyenne_classe="10",
+                ),
+            ],
+            "parametrage": {"moyenneSur": 20, "moyenneCoefMatiere": False},
+        },
+    }
+    client.ed_client.get_grades_evaluations = AsyncMock(return_value=api_payload)
+
+    with patch("custom_components.ecole_directe.api.client.datetime") as mock_dt:
+        mock_dt.now.return_value = datetime.fromisoformat("2026-01-15 10:00:00")
+        mock_dt.strptime.side_effect = datetime.strptime
+        result = await client.get_grades_evaluations(eleve, "2025-2026")
+
+    periodes_by_code = {p["codePeriode"]: p for p in result["periodes"]}
+    assert result["periodes"][-1]["codePeriode"] == "A999Z"
+    assert periodes_by_code["A001"]["moyenne_generale"]["moyenneGenerale"] == "18.00"
+    assert periodes_by_code["A001"]["moyenne_generale"]["calculee"] is True
+    assert periodes_by_code["A002"]["moyenne_generale"]["moyenneGenerale"] == "12.00"
+    assert periodes_by_code["A002"]["moyenne_generale"]["calculee"] is True
+    assert periodes_by_code["A999Z"]["moyenne_generale"]["moyenneGenerale"] == "15.00"
+    assert periodes_by_code["A999Z"]["moyenne_generale"]["moyenneClasse"] == "12.00"
+    assert periodes_by_code["A999Z"]["moyenne_generale"]["calculee"] is True

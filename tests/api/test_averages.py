@@ -975,3 +975,188 @@ async def test_get_grades_evaluations_calculates_past_active_and_annual_averages
     assert periodes_by_code["A999Z"]["moyenne_generale"]["moyenneGenerale"] == "15.00"
     assert periodes_by_code["A999Z"]["moyenne_generale"]["moyenneClasse"] == "12.00"
     assert periodes_by_code["A999Z"]["moyenne_generale"]["calculee"] is True
+
+
+@pytest.mark.unit
+def test_calculate_moyenne_generale_recomputes_when_disabled_in_parametrage() -> None:
+    """When parametrage.moyenneGenerale is False, obfuscated API values are ignored and recomputed."""
+    periode = _make_periode()
+    disciplines = [
+        {
+            "code": "franc",
+            "nom": "francais",
+            "moyenne": "19.00",
+            "moyenneClasse": "15.76",
+        },
+        {
+            "code": "hi-ge",
+            "nom": "histoire-geographie",
+            "moyenne": "20.00",
+            "moyenneClasse": "16.24",
+        },
+    ]
+    obfuscated_api_mg = {
+        "moyenneGenerale": "7",
+        "moyenneClasse": "10",
+        "moyenneMin": "4",
+        "moyenneMax": "11",
+        "dateCalcul": "2026-12-04 21:05",
+        "periode": "1er Semestre",
+        "calculee": False,
+    }
+    parametrage = {"moyenneGenerale": False, "moyenneCoefMatiere": False}
+
+    result = calculate_moyenne_generale(
+        obfuscated_api_mg,
+        disciplines,
+        periode,
+        parametrage=parametrage,
+    )
+
+    assert result["moyenneGenerale"] == "19.50"
+    assert result["moyenneClasse"] == "16.00"
+    assert result["moyenneMin"] == ""
+    assert result["moyenneMax"] == ""
+    assert result["dateCalcul"] == "2026-12-04 21:05"
+    assert result["periode"] == "1er Semestre"
+    assert result["calculee"] is True
+
+    # If no discipline has grades yet, obfuscated API values must still be cleared
+    empty_result = calculate_moyenne_generale(
+        obfuscated_api_mg,
+        [{"code": "franc", "nom": "francais", "moyenne": "", "moyenneClasse": ""}],
+        periode,
+        parametrage=parametrage,
+    )
+    assert empty_result["moyenneGenerale"] == ""
+    assert empty_result["moyenneClasse"] == ""
+    assert empty_result["moyenneMin"] == ""
+    assert empty_result["moyenneMax"] == ""
+    assert empty_result["calculee"] is False
+
+
+@pytest.mark.unit
+async def test_get_grades_evaluations_ignores_obfuscated_averages_when_disabled_by_school(
+    tmp_path: Path,
+) -> None:
+    """When school disables moyenneGenerale, random API integers in active and future periods are replaced."""
+    hass = MagicMock()
+    hass.config.config_dir = str(tmp_path)
+
+    client = EDApiClient("user", "pass", hass)
+    client.ed_client = MagicMock()
+    eleve = EDEleve(
+        modules=["NOTES"],
+        eleve_id="5810",
+        first_name="Aurore",
+        last_name="Vernade",
+    )
+
+    api_payload = {
+        "code": 200,
+        "data": {
+            "periodes": [
+                _make_periode(
+                    code_periode="A001",
+                    date_debut="2026-09-01",
+                    date_fin="2027-01-13",
+                    ensemble_matieres={
+                        "dateCalcul": "2026-12-04 21:05",
+                        "moyenneGenerale": "7",
+                        "moyenneClasse": "10",
+                        "moyenneMin": "4",
+                        "moyenneMax": "11",
+                        "disciplines": [
+                            {
+                                "codeMatiere": "FRANC",
+                                "codeSousMatiere": "",
+                                "discipline": "FRANCAIS",
+                                "moyenne": "19",
+                                "moyenneClasse": "15,76",
+                                "moyenneMin": "9,29",
+                                "moyenneMax": "19,43",
+                                "coef": 1,
+                                "groupeMatiere": False,
+                            },
+                            {
+                                "codeMatiere": "HI-GE",
+                                "codeSousMatiere": "",
+                                "discipline": "HISTOIRE-GEOGRAPHIE",
+                                "moyenne": "20",
+                                "moyenneClasse": "16,24",
+                                "moyenneMin": "9,74",
+                                "moyenneMax": "20",
+                                "coef": 1,
+                                "groupeMatiere": False,
+                            },
+                        ],
+                    },
+                ),
+                _make_periode(
+                    code_periode="A002",
+                    date_debut="2027-01-14",
+                    date_fin="2027-06-02",
+                    ensemble_matieres={
+                        "dateCalcul": "",
+                        "moyenneGenerale": "8",
+                        "moyenneClasse": "12",
+                        "moyenneMin": "5",
+                        "moyenneMax": "14",
+                        "disciplines": [],
+                    },
+                ),
+                _make_periode(
+                    code_periode="A999Z",
+                    date_debut="2026-09-01",
+                    date_fin="2027-06-02",
+                    annuel=True,
+                    ensemble_matieres={
+                        "dateCalcul": "2026-12-04 21:05",
+                        "moyenneGenerale": "",
+                        "moyenneClasse": "",
+                        "moyenneMin": "",
+                        "moyenneMax": "",
+                        "disciplines": [],
+                    },
+                ),
+            ],
+            "notes": [],
+            "parametrage": {
+                "moyenneSur": 20,
+                "moyenneGenerale": False,
+                "moyenneCoefMatiere": False,
+            },
+        },
+    }
+    client.ed_client.get_grades_evaluations = AsyncMock(return_value=api_payload)
+
+    with patch("custom_components.ecole_directe.api.client.datetime") as mock_dt:
+        mock_dt.now.return_value = datetime.fromisoformat("2026-12-04 22:00:00")
+        mock_dt.strptime.side_effect = datetime.strptime
+        result = await client.get_grades_evaluations(eleve, "2026-2027")
+
+    assert result["moyenne_generale"]["moyenneGenerale"] == "19.50"
+    assert result["moyenne_generale"]["moyenneClasse"] == "16.00"
+    assert result["moyenne_generale"]["moyenneMin"] == ""
+    assert result["moyenne_generale"]["moyenneMax"] == ""
+    assert result["moyenne_generale"]["calculee"] is True
+
+    periodes_by_code = {p["codePeriode"]: p for p in result["periodes"]}
+    assert periodes_by_code["A001"]["moyenne_generale"]["moyenneGenerale"] == "19.50"
+    assert periodes_by_code["A001"]["moyenne_generale"]["moyenneClasse"] == "16.00"
+    assert periodes_by_code["A001"]["moyenne_generale"]["moyenneMin"] == ""
+    assert periodes_by_code["A001"]["moyenne_generale"]["moyenneMax"] == ""
+    assert periodes_by_code["A001"]["moyenne_generale"]["calculee"] is True
+
+    # Future period A002 must not expose obfuscated random integers ("8", "12", "5", "14")
+    assert periodes_by_code["A002"]["moyenne_generale"]["moyenneGenerale"] == ""
+    assert periodes_by_code["A002"]["moyenne_generale"]["moyenneClasse"] == ""
+    assert periodes_by_code["A002"]["moyenne_generale"]["moyenneMin"] == ""
+    assert periodes_by_code["A002"]["moyenne_generale"]["moyenneMax"] == ""
+    assert periodes_by_code["A002"]["moyenne_generale"]["calculee"] is False
+
+    # Annual average A999Z must be computed only from real started periods (19.50), not polluted by A002's fake "8"
+    assert periodes_by_code["A999Z"]["moyenne_generale"]["moyenneGenerale"] == "19.50"
+    assert periodes_by_code["A999Z"]["moyenne_generale"]["moyenneClasse"] == "16.00"
+    assert periodes_by_code["A999Z"]["moyenne_generale"]["calculee"] is True
+

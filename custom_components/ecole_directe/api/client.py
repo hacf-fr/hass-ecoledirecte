@@ -530,6 +530,8 @@ class EDApiClient:
         response["evaluations"] = []
         response["disciplines"] = []
         data = json_resp["data"]
+        parametrage = data.get("parametrage")
+        mg_enabled = _is_moyenne_generale_enabled(parametrage)
         response["periodes"] = get_periodes_moyennes_from_data(data)
         active_periode: dict[str, Any] | None = None
         if "periodes" in data:
@@ -552,16 +554,24 @@ class EDApiClient:
                     ensemble = periode_json["ensembleMatieres"]
                     response["moyenne_generale"] = {
                         "moyenneGenerale": (
-                            ensemble.get("moyenneGenerale") or ""
-                        ).replace(",", "."),
-                        "moyenneClasse": (ensemble.get("moyenneClasse") or "").replace(
-                            ",", "."
+                            (ensemble.get("moyenneGenerale") or "").replace(",", ".")
+                            if mg_enabled
+                            else ""
                         ),
-                        "moyenneMin": (ensemble.get("moyenneMin") or "").replace(
-                            ",", "."
+                        "moyenneClasse": (
+                            (ensemble.get("moyenneClasse") or "").replace(",", ".")
+                            if mg_enabled
+                            else ""
                         ),
-                        "moyenneMax": (ensemble.get("moyenneMax") or "").replace(
-                            ",", "."
+                        "moyenneMin": (
+                            (ensemble.get("moyenneMin") or "").replace(",", ".")
+                            if mg_enabled
+                            else ""
+                        ),
+                        "moyenneMax": (
+                            (ensemble.get("moyenneMax") or "").replace(",", ".")
+                            if mg_enabled
+                            else ""
                         ),
                         "dateCalcul": (ensemble.get("dateCalcul") or ""),
                         "periode": (periode_json.get("periode") or "").strip(),
@@ -571,7 +581,6 @@ class EDApiClient:
 
         raw_notes = data.get("notes") if isinstance(data.get("notes"), list) else []
         moyenne_sur = _get_moyenne_sur(data)
-        parametrage = data.get("parametrage")
         lsun = data.get("LSUN")
         if active_periode is not None:
             response["disciplines"] = calculate_disciplines_averages(
@@ -880,6 +889,7 @@ class EDApiClient:
 def get_periodes_moyennes_from_data(data: dict) -> list[dict]:
     """Récupère l'ensemble des périodes avec leurs moyennes générales."""
     periodes_result = []
+    mg_enabled = _is_moyenne_generale_enabled(data.get("parametrage"))
     # Trier les périodes par date de début en plaçant la période annuelle à la fin
     periodes = sorted(
         data.get("periodes", []),
@@ -903,14 +913,26 @@ def get_periodes_moyennes_from_data(data: dict) -> list[dict]:
         ensemble = periode_json.get("ensembleMatieres", {})
         if ensemble:
             periode_info["moyenne_generale"] = {
-                "moyenneGenerale": (ensemble.get("moyenneGenerale") or "").replace(
-                    ",", "."
+                "moyenneGenerale": (
+                    (ensemble.get("moyenneGenerale") or "").replace(",", ".")
+                    if mg_enabled
+                    else ""
                 ),
-                "moyenneClasse": (ensemble.get("moyenneClasse") or "").replace(
-                    ",", "."
+                "moyenneClasse": (
+                    (ensemble.get("moyenneClasse") or "").replace(",", ".")
+                    if mg_enabled
+                    else ""
                 ),
-                "moyenneMin": (ensemble.get("moyenneMin") or "").replace(",", "."),
-                "moyenneMax": (ensemble.get("moyenneMax") or "").replace(",", "."),
+                "moyenneMin": (
+                    (ensemble.get("moyenneMin") or "").replace(",", ".")
+                    if mg_enabled
+                    else ""
+                ),
+                "moyenneMax": (
+                    (ensemble.get("moyenneMax") or "").replace(",", ".")
+                    if mg_enabled
+                    else ""
+                ),
                 "dateCalcul": ensemble.get("dateCalcul", ""),
                 "calculee": False,
             }
@@ -1291,21 +1313,44 @@ def _weighted_discipline_average(
     return _format_moyenne(sum(val for val, _ in entries) / len(entries))
 
 
+def _is_moyenne_generale_enabled(parametrage: Any | None) -> bool:
+    """Return False when school parametrage explicitly disables general averages."""
+    return not (
+        isinstance(parametrage, dict)
+        and parametrage.get("moyenneGenerale") is False
+    )
+
+
 def calculate_moyenne_generale(
     moyenne_generale: dict[str, Any],
     disciplines: list[dict[str, Any]],
     periode_json: dict[str, Any],
     parametrage: Any | None = None,
 ) -> dict[str, Any]:
-    """Compute general average from disciplines when missing or empty from API."""
+    """Compute general average from disciplines when missing, empty, or disabled by school in API."""
     periode_name = (periode_json.get("periode") or "").strip()
-    if _parse_float(moyenne_generale.get("moyenneGenerale")) is not None:
-        if "calculee" in moyenne_generale and "periode" in moyenne_generale:
-            return moyenne_generale
-        return {
+    mg_enabled = _is_moyenne_generale_enabled(parametrage)
+    base_mg: dict[str, Any] = (
+        dict(moyenne_generale)
+        if mg_enabled or moyenne_generale.get("calculee") is True
+        else {
             **moyenne_generale,
-            "periode": moyenne_generale.get("periode", periode_name),
-            "calculee": moyenne_generale.get("calculee", False),
+            "moyenneGenerale": "",
+            "moyenneClasse": "",
+            "moyenneMin": "",
+            "moyenneMax": "",
+            "calculee": False,
+        }
+        if moyenne_generale
+        else {}
+    )
+    if _parse_float(base_mg.get("moyenneGenerale")) is not None:
+        if "calculee" in base_mg and "periode" in base_mg:
+            return base_mg
+        return {
+            **base_mg,
+            "periode": base_mg.get("periode", periode_name),
+            "calculee": base_mg.get("calculee", False),
         }
 
     coefs_by_code, coefs_by_nom = _get_discipline_coefs(periode_json)
@@ -1323,15 +1368,15 @@ def calculate_moyenne_generale(
         use_subject_coef=use_subject_coef,
     )
     if computed_generale is None:
-        return moyenne_generale
+        return base_mg
 
     result = {
         "moyenneGenerale": computed_generale,
-        "moyenneClasse": moyenne_generale.get("moyenneClasse", ""),
-        "moyenneMin": moyenne_generale.get("moyenneMin", ""),
-        "moyenneMax": moyenne_generale.get("moyenneMax", ""),
-        "dateCalcul": moyenne_generale.get("dateCalcul", ""),
-        "periode": moyenne_generale.get("periode") or periode_name,
+        "moyenneClasse": base_mg.get("moyenneClasse", ""),
+        "moyenneMin": base_mg.get("moyenneMin", ""),
+        "moyenneMax": base_mg.get("moyenneMax", ""),
+        "dateCalcul": base_mg.get("dateCalcul", ""),
+        "periode": base_mg.get("periode") or periode_name,
         "calculee": True,
     }
     if _parse_float(result["moyenneClasse"]) is None:
